@@ -9,6 +9,7 @@ interface HistoryViewProps {
   syncConfig: CloudSyncConfig | null;
   syncStatus: {
     state: 'idle' | 'syncing' | 'ok' | 'error';
+    live?: boolean;
     lastSyncedAt?: number;
     message?: string;
   };
@@ -449,12 +450,14 @@ export function HistoryView({
                 ? 'Sincronizando...'
                 : syncStatus.state === 'error'
                   ? syncStatus.message || 'Erro de sincronização'
-                  : syncStatus.lastSyncedAt
-                    ? `Atualizado às ${new Date(syncStatus.lastSyncedAt).toLocaleTimeString('pt-BR', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}`
-                    : 'Conectado'}
+                  : syncStatus.live
+                    ? 'Ao vivo (WebSocket conectado)'
+                    : syncStatus.lastSyncedAt
+                      ? `Atualizado às ${new Date(syncStatus.lastSyncedAt).toLocaleTimeString('pt-BR', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}`
+                      : 'Conectado'}
             </span>
           )}
         </div>

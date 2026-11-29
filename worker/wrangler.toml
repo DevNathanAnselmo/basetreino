@@ -5,3 +5,12 @@ compatibility_date = "2026-11-01"
 [[kv_namespaces]]
 binding = "SYNC_KV"
 id = "4459885bd1034ff2bbf0d167ec24a263"
+
+[durable_objects]
+bindings = [
+  { name = "SYNC_HUB", class_name = "SyncHub" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SyncHub"]

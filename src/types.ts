@@ -86,6 +86,14 @@ export interface CompletedWorkoutSession {
   notes?: string;
 }
 
+export interface WorkoutDraft {
+  templateId: string;
+  logsBySlot: Record<string, { sets: LoggedSet[]; easyFinish: boolean }>;
+  notes: string;
+  elapsedSec: number;
+  updatedAt?: number;
+}
+
 export interface AppState {
   preferences: GeneratorPreferences;
   templates: WorkoutTemplate[];

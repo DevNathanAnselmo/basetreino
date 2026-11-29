@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { getExerciseById, MUSCLE_GROUP_LABELS } from '../data/exercises';
-import { clearWorkoutDraft, loadWorkoutDraft, saveWorkoutDraft } from '../lib/storage';
 import { getSuggestedNextLoad } from '../lib/workoutGenerator';
 import type {
   AppState,
@@ -8,6 +7,7 @@ import type {
   ExerciseInfo,
   LoggedExercise,
   LoggedSet,
+  WorkoutDraft,
   WorkoutTemplate,
 } from '../types';
 import { ExerciseGuideModal } from './ExerciseGuideModal';
@@ -32,6 +32,10 @@ import {
 
 interface WorkoutPlayerViewProps {
   state: AppState;
+  draft: WorkoutDraft | null;
+  remoteRevision: number;
+  onDraftChange: (draft: WorkoutDraft) => void;
+  onClearDraft: () => void;
   onSelectTemplate: (templateId: string) => void;
   onSwapSlotExercise: (templateId: string, slotId: string, newExerciseId: string) => void;
   onCompleteWorkout: (session: CompletedWorkoutSession) => void;
@@ -369,6 +373,10 @@ function RestTimerBar({ trigger }: { trigger: RestTrigger | null }) {
 
 export function WorkoutPlayerView({
   state,
+  draft,
+  remoteRevision,
+  onDraftChange,
+  onClearDraft,
   onSelectTemplate,
   onSwapSlotExercise,
   onCompleteWorkout,
@@ -376,9 +384,10 @@ export function WorkoutPlayerView({
   const activeTemplate =
     state.templates.find((t) => t.id === state.activeTemplateId) || state.templates[0];
 
-  const [initialDraft] = useState(() =>
-    activeTemplate ? loadWorkoutDraft(activeTemplate.id) : null
-  );
+  const initialDraft =
+    activeTemplate && draft && draft.templateId === activeTemplate.id ? draft : null;
+
+  const suppressDraftEmitRef = useRef(false);
 
   const [logsBySlot, setLogsBySlot] = useState<
     Record<string, { sets: LoggedSet[]; easyFinish: boolean }>
@@ -427,6 +436,31 @@ export function WorkoutPlayerView({
   }, [completedSummary]);
 
   useEffect(() => {
+    if (!activeTemplate || remoteRevision === 0) return;
+    suppressDraftEmitRef.current = true;
+    const base = buildInitialLogs(activeTemplate, state);
+    if (draft && draft.templateId === activeTemplate.id) {
+      for (const key of Object.keys(base)) {
+        const saved = draft.logsBySlot[key];
+        if (saved && Array.isArray(saved.sets) && saved.sets.length === base[key].sets.length) {
+          base[key] = saved;
+        }
+      }
+      setLogsBySlot(base);
+      setNotes(draft.notes || '');
+      elapsedRef.current = draft.elapsedSec || 0;
+      setDraftElapsedSec(draft.elapsedSec || 0);
+    } else {
+      setLogsBySlot(base);
+      setNotes('');
+      setExpandedCompleted({});
+      elapsedRef.current = 0;
+      setDraftElapsedSec(0);
+      setClockResetKey((k) => k + 1);
+    }
+  }, [remoteRevision]);
+
+  useEffect(() => {
     if (!activeTemplate) return;
     setLogsBySlot((prev) => {
       const next = buildInitialLogs(activeTemplate, state);
@@ -441,18 +475,22 @@ export function WorkoutPlayerView({
 
   useEffect(() => {
     if (!activeTemplate) return;
+    if (suppressDraftEmitRef.current) {
+      suppressDraftEmitRef.current = false;
+      return;
+    }
     const hasProgress =
       draftElapsedSec > 0 ||
       notes.trim().length > 0 ||
       Object.values(logsBySlot).some((slot) => slot.easyFinish || slot.sets.some((s) => s.completed));
     if (!hasProgress) return;
-    saveWorkoutDraft({
+    onDraftChange({
       templateId: activeTemplate.id,
       logsBySlot,
       notes,
       elapsedSec: draftElapsedSec,
     });
-  }, [activeTemplate?.id, logsBySlot, notes, draftElapsedSec]);
+  }, [activeTemplate?.id, logsBySlot, notes, draftElapsedSec, onDraftChange]);
 
   const resetSessionClock = () => {
     elapsedRef.current = 0;
@@ -585,8 +623,8 @@ export function WorkoutPlayerView({
         ? state.templates[(curIdx + 1) % state.templates.length]
         : undefined;
 
+    suppressDraftEmitRef.current = true;
     onCompleteWorkout(session);
-    clearWorkoutDraft();
     setLogsBySlot(buildInitialLogs(nextTpl || activeTemplate, state));
     setExpandedCompleted({});
     setConfirmResetDraft(false);
@@ -643,8 +681,9 @@ export function WorkoutPlayerView({
                 key={tpl.id}
                 type="button"
                 onClick={() => {
+                  suppressDraftEmitRef.current = true;
                   onSelectTemplate(tpl.id);
-                  clearWorkoutDraft();
+                  onClearDraft();
                   setLogsBySlot(buildInitialLogs(tpl, state));
                   setExpandedCompleted({});
                   setRestTrigger(null);
@@ -705,7 +744,8 @@ export function WorkoutPlayerView({
                   <button
                     type="button"
                     onClick={() => {
-                      clearWorkoutDraft();
+                      suppressDraftEmitRef.current = true;
+                      onClearDraft();
                       setLogsBySlot(buildInitialLogs(activeTemplate, state));
                       setExpandedCompleted({});
                       setNotes('');

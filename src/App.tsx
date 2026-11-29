@@ -7,13 +7,22 @@ import {
   pullCloudState,
   pushCloudState,
   saveCloudSyncConfig,
+  toWsUrl,
   type CloudSyncConfig,
+  type CloudSyncPayload,
 } from './lib/cloudSync';
-import { loadAppState, saveAppState } from './lib/storage';
+import {
+  clearWorkoutDraft,
+  loadAnyWorkoutDraft,
+  loadAppState,
+  saveAppState,
+  saveWorkoutDraft,
+} from './lib/storage';
 import type {
   AppState,
   CompletedWorkoutSession,
   GeneratorPreferences,
+  WorkoutDraft,
   WorkoutTemplate,
 } from './types';
 import { WorkoutPlayerView } from './components/WorkoutPlayerView';
@@ -49,8 +58,11 @@ export function App() {
     }
   });
   const [state, setState] = useState<AppState>(() => loadAppState());
+  const [draft, setDraft] = useState<WorkoutDraft | null>(() => loadAnyWorkoutDraft());
   const stateRef = useRef(state);
+  const draftRef = useRef(draft);
   stateRef.current = state;
+  draftRef.current = draft;
 
   const [syncConfig, setSyncConfig] = useState<CloudSyncConfig | null>(() => {
     const paired = consumePairingFromHash();
@@ -58,29 +70,86 @@ export function App() {
   });
   const [syncStatus, setSyncStatus] = useState<{
     state: 'idle' | 'syncing' | 'ok' | 'error';
+    live?: boolean;
     lastSyncedAt?: number;
     message?: string;
   }>({ state: 'idle' });
+  const [remoteRevision, setRemoteRevision] = useState(0);
 
+  const wsRef = useRef<WebSocket | null>(null);
   const pushTimerRef = useRef<number | null>(null);
   const lastPullAtRef = useRef<number>(0);
+
+  const applyCloudPayload = useCallback((payload: CloudSyncPayload) => {
+    const cloudTs = payload.updatedAt || Date.now();
+    const nextState: AppState = { ...payload.state, updatedAt: cloudTs };
+    stateRef.current = nextState;
+    setState(nextState);
+    saveAppState(nextState);
+
+    const nextDraft = payload.draft ? { ...payload.draft, updatedAt: cloudTs } : null;
+    draftRef.current = nextDraft;
+    setDraft(nextDraft);
+    if (nextDraft) saveWorkoutDraft(nextDraft);
+    else clearWorkoutDraft();
+
+    setRemoteRevision((r) => r + 1);
+  }, []);
+
+  const sendOverWsOrHttp = useCallback(
+    async (cfg: CloudSyncConfig, nextState: AppState, nextDraft: WorkoutDraft | null, force = false) => {
+      const updatedAt = Math.max(nextState.updatedAt || 0, nextDraft?.updatedAt || 0) || Date.now();
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'push',
+            force,
+            payload: {
+              state: { ...nextState, updatedAt },
+              draft: nextDraft,
+              updatedAt,
+            },
+          })
+        );
+        setSyncStatus((prev) => ({
+          ...prev,
+          state: 'ok',
+          live: true,
+          lastSyncedAt: Date.now(),
+          message: undefined,
+        }));
+        return;
+      }
+
+      const res = await pushCloudState(cfg, nextState, nextDraft, force);
+      if (res.conflict) {
+        applyCloudPayload(res.data);
+      }
+      setSyncStatus((prev) => ({
+        ...prev,
+        state: 'ok',
+        lastSyncedAt: Date.now(),
+        message: undefined,
+      }));
+    },
+    [applyCloudPayload]
+  );
 
   const runSync = useCallback(
     async (
       cfg: CloudSyncConfig,
       mode: 'auto' | 'push' | 'pull' = 'auto',
-      overrideState?: AppState
+      overrideState?: AppState,
+      overrideDraft?: WorkoutDraft | null
     ) => {
       setSyncStatus((prev) => ({ ...prev, state: 'syncing', message: undefined }));
       try {
         const local = overrideState || stateRef.current;
+        const localDraft = overrideDraft !== undefined ? overrideDraft : draftRef.current;
 
         if (mode === 'push') {
-          const res = await pushCloudState(cfg, local, true);
-          const synced = { ...res.data.state, updatedAt: res.data.updatedAt };
-          setState(synced);
-          saveAppState(synced);
-          setSyncStatus({ state: 'ok', lastSyncedAt: Date.now() });
+          await sendOverWsOrHttp(cfg, local, localDraft, true);
           return;
         }
 
@@ -88,53 +157,159 @@ export function App() {
         lastPullAtRef.current = Date.now();
 
         if (!data) {
-          if ((local.updatedAt || 0) > 0 || local.history.length > 0) {
-            await pushCloudState(cfg, local, false);
+          if ((local.updatedAt || 0) > 0 || local.history.length > 0 || localDraft !== null) {
+            await pushCloudState(cfg, local, localDraft, false);
           }
-          setSyncStatus({ state: 'ok', lastSyncedAt: Date.now() });
+          setSyncStatus((prev) => ({ ...prev, state: 'ok', lastSyncedAt: Date.now() }));
           return;
         }
 
         const cloudTs = data.updatedAt || 0;
-        const localTs = local.updatedAt || 0;
+        const localTs = Math.max(local.updatedAt || 0, localDraft?.updatedAt || 0);
 
         if (mode === 'pull' || cloudTs > localTs) {
-          const merged: AppState = { ...data.state, updatedAt: cloudTs };
-          setState(merged);
-          saveAppState(merged);
+          applyCloudPayload(data);
         } else if (localTs > cloudTs) {
-          await pushCloudState(cfg, local, false);
+          await pushCloudState(cfg, local, localDraft, false);
         }
 
-        setSyncStatus({ state: 'ok', lastSyncedAt: Date.now() });
+        setSyncStatus((prev) => ({ ...prev, state: 'ok', lastSyncedAt: Date.now() }));
       } catch (err) {
-        setSyncStatus({
+        setSyncStatus((prev) => ({
+          ...prev,
           state: 'error',
           message: err instanceof Error ? err.message : 'Falha ao sincronizar com Cloudflare.',
-        });
+        }));
       }
     },
-    []
+    [applyCloudPayload, sendOverWsOrHttp]
   );
 
   useEffect(() => {
     if (!syncConfig) return;
+    let disposed = false;
+    let reconnectTimer: number | null = null;
+    let pingTimer: number | null = null;
+    let attempt = 0;
+
+    const connectWs = () => {
+      if (disposed) return;
+      if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) return;
+
+      try {
+        const ws = new WebSocket(toWsUrl(syncConfig));
+        wsRef.current = ws;
+
+        ws.addEventListener('open', () => {
+          if (disposed) {
+            ws.close();
+            return;
+          }
+          attempt = 0;
+          setSyncStatus((prev) => ({
+            ...prev,
+            state: 'ok',
+            live: true,
+            lastSyncedAt: Date.now(),
+            message: undefined,
+          }));
+          if (pingTimer) window.clearInterval(pingTimer);
+          pingTimer = window.setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) ws.send('ping');
+          }, 25000);
+        });
+
+        ws.addEventListener('message', (event) => {
+          if (disposed || typeof event.data !== 'string' || event.data === 'pong') return;
+          try {
+            const msg = JSON.parse(event.data) as { type?: string; data?: CloudSyncPayload | null };
+            if (msg.type !== 'sync') return;
+            const localMaxTs = Math.max(
+              stateRef.current.updatedAt || 0,
+              draftRef.current?.updatedAt || 0
+            );
+            if (!msg.data) {
+              if (
+                localMaxTs > 0 ||
+                stateRef.current.history.length > 0 ||
+                draftRef.current !== null
+              ) {
+                sendOverWsOrHttp(syncConfig, stateRef.current, draftRef.current, false);
+              }
+              return;
+            }
+            if ((msg.data.updatedAt || 0) > localMaxTs) {
+              applyCloudPayload(msg.data);
+            } else if (localMaxTs > (msg.data.updatedAt || 0)) {
+              sendOverWsOrHttp(syncConfig, stateRef.current, draftRef.current, false);
+            }
+            setSyncStatus((prev) => ({
+              ...prev,
+              state: 'ok',
+              live: true,
+              lastSyncedAt: Date.now(),
+              message: undefined,
+            }));
+          } catch {
+            // ignore malformed frame
+          }
+        });
+
+        const scheduleReconnect = () => {
+          if (wsRef.current === ws) wsRef.current = null;
+          if (pingTimer) {
+            window.clearInterval(pingTimer);
+            pingTimer = null;
+          }
+          if (disposed) return;
+          setSyncStatus((prev) => ({ ...prev, live: false }));
+          const delay = Math.min(10000, 1500 * Math.pow(2, attempt));
+          attempt += 1;
+          if (reconnectTimer) window.clearTimeout(reconnectTimer);
+          reconnectTimer = window.setTimeout(connectWs, delay);
+        };
+
+        ws.addEventListener('close', scheduleReconnect);
+        ws.addEventListener('error', () => {
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+        });
+      } catch {
+        setSyncStatus((prev) => ({ ...prev, live: false }));
+      }
+    };
+
+    connectWs();
     runSync(syncConfig, 'auto');
 
-    const handleVisibilityOrFocus = () => {
+    const handleResume = () => {
       if (document.visibilityState !== 'visible') return;
-      if (Date.now() - lastPullAtRef.current < 8000) return;
-      if (pushTimerRef.current !== null) return;
-      runSync(syncConfig, 'auto');
+      connectWs();
+      if (Date.now() - lastPullAtRef.current >= 8000 && pushTimerRef.current === null) {
+        runSync(syncConfig, 'auto');
+      }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('online', handleResume);
+
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('online', handleResume);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (pingTimer) window.clearInterval(pingTimer);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
     };
-  }, [syncConfig, runSync]);
+  }, [syncConfig, applyCloudPayload, runSync, sendOverWsOrHttp]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -148,19 +323,68 @@ export function App() {
     }
   }, [theme]);
 
-  const updateState = (next: AppState) => {
-    const stamped: AppState = { ...next, updatedAt: Date.now() };
+  const scheduleCloudPush = (nextState: AppState, nextDraft: WorkoutDraft | null) => {
+    if (!syncConfig) return;
+    const isWsOpen = wsRef.current?.readyState === WebSocket.OPEN;
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = window.setTimeout(() => {
+      pushTimerRef.current = null;
+      sendOverWsOrHttp(syncConfig, nextState, nextDraft, true).catch(() => {
+        setSyncStatus((prev) => ({
+          ...prev,
+          state: 'error',
+          message: 'Falha ao enviar para nuvem.',
+        }));
+      });
+    }, isWsOpen ? 120 : 600);
+  };
+
+  const updateState = (next: AppState, nextDraftOverride?: WorkoutDraft | null) => {
+    const now = Date.now();
+    const stamped: AppState = { ...next, updatedAt: now };
+    stateRef.current = stamped;
     setState(stamped);
     saveAppState(stamped);
 
-    if (syncConfig) {
-      if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
-      pushTimerRef.current = window.setTimeout(() => {
-        pushTimerRef.current = null;
-        runSync(syncConfig, 'push', stamped);
-      }, 1000);
+    let effectiveDraft = draftRef.current;
+    if (nextDraftOverride !== undefined) {
+      effectiveDraft = nextDraftOverride ? { ...nextDraftOverride, updatedAt: now } : null;
+      draftRef.current = effectiveDraft;
+      setDraft(effectiveDraft);
+      if (effectiveDraft) saveWorkoutDraft(effectiveDraft);
+      else clearWorkoutDraft();
     }
+
+    scheduleCloudPush(stamped, effectiveDraft);
   };
+
+  const handleDraftChange = useCallback(
+    (nextDraft: WorkoutDraft) => {
+      const now = Date.now();
+      const stampedDraft: WorkoutDraft = { ...nextDraft, updatedAt: now };
+      const stampedState: AppState = { ...stateRef.current, updatedAt: now };
+      draftRef.current = stampedDraft;
+      stateRef.current = stampedState;
+      setDraft(stampedDraft);
+      setState(stampedState);
+      saveWorkoutDraft(stampedDraft);
+      saveAppState(stampedState);
+      scheduleCloudPush(stampedState, stampedDraft);
+    },
+    [syncConfig, sendOverWsOrHttp]
+  );
+
+  const handleClearDraft = useCallback(() => {
+    const now = Date.now();
+    const stampedState: AppState = { ...stateRef.current, updatedAt: now };
+    draftRef.current = null;
+    stateRef.current = stampedState;
+    setDraft(null);
+    setState(stampedState);
+    clearWorkoutDraft();
+    saveAppState(stampedState);
+    scheduleCloudPush(stampedState, null);
+  }, [syncConfig, sendOverWsOrHttp]);
 
   const handleSaveSyncConfig = async (cfg: CloudSyncConfig) => {
     const saved = saveCloudSyncConfig(cfg);
@@ -172,6 +396,10 @@ export function App() {
     if (pushTimerRef.current) {
       window.clearTimeout(pushTimerRef.current);
       pushTimerRef.current = null;
+    }
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
     }
     clearCloudSyncConfig();
     setSyncConfig(null);
@@ -208,11 +436,14 @@ export function App() {
     const nextTemplate =
       templates.length > 0 ? templates[(curIdx + 1) % templates.length] : undefined;
 
-    updateState({
-      ...state,
-      activeTemplateId: nextTemplate ? nextTemplate.id : state.activeTemplateId,
-      history: [session, ...state.history].slice(0, 100),
-    });
+    updateState(
+      {
+        ...state,
+        activeTemplateId: nextTemplate ? nextTemplate.id : state.activeTemplateId,
+        history: [session, ...state.history].slice(0, 100),
+      },
+      null
+    );
   };
 
   const handleApplyGeneratedPlan = (
@@ -305,7 +536,9 @@ export function App() {
                     ? 'Sincronizando'
                     : syncStatus.state === 'error'
                       ? 'Erro sync'
-                      : 'Nuvem'}
+                      : syncStatus.live
+                        ? 'Ao vivo'
+                        : 'Nuvem'}
                 </span>
               </button>
             )}
@@ -327,6 +560,10 @@ export function App() {
         {activeTab === 'train' && (
           <WorkoutPlayerView
             state={state}
+            draft={draft}
+            remoteRevision={remoteRevision}
+            onDraftChange={handleDraftChange}
+            onClearDraft={handleClearDraft}
             onSelectTemplate={handleSelectTemplate}
             onSwapSlotExercise={handleSwapSlotExercise}
             onCompleteWorkout={handleCompleteWorkout}

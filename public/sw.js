@@ -1,4 +1,4 @@
-const CACHE_NAME = 'basetreino-v11';
+const CACHE_NAME = 'basetreino-v12';
 const SHELL_ASSETS = [
   './',
   './index.html',

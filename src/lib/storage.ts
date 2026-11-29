@@ -1,15 +1,10 @@
 import { generateWorkoutPlan } from './workoutGenerator';
-import type { AppState, GeneratorPreferences, LoggedSet } from '../types';
+import type { AppState, GeneratorPreferences, WorkoutDraft } from '../types';
+
+export type { WorkoutDraft };
 
 const STORAGE_KEY = 'basetreino_state_v2';
 const DRAFT_STORAGE_KEY = 'basetreino_active_draft_v1';
-
-export interface WorkoutDraft {
-  templateId: string;
-  logsBySlot: Record<string, { sets: LoggedSet[]; easyFinish: boolean }>;
-  notes: string;
-  elapsedSec: number;
-}
 
 export const DEFAULT_PREFERENCES: GeneratorPreferences = {
   daysPerWeek: 3,
@@ -70,23 +65,29 @@ export function saveAppState(state: AppState): void {
   }
 }
 
-export function loadWorkoutDraft(templateId: string): WorkoutDraft | null {
+export function loadAnyWorkoutDraft(): WorkoutDraft | null {
   try {
     const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<WorkoutDraft>;
-    if (parsed.templateId !== templateId || !parsed.logsBySlot || typeof parsed.logsBySlot !== 'object') {
+    if (!parsed.templateId || !parsed.logsBySlot || typeof parsed.logsBySlot !== 'object') {
       return null;
     }
     return {
-      templateId,
+      templateId: parsed.templateId,
       logsBySlot: parsed.logsBySlot,
       notes: typeof parsed.notes === 'string' ? parsed.notes : '',
       elapsedSec: typeof parsed.elapsedSec === 'number' && parsed.elapsedSec >= 0 ? parsed.elapsedSec : 0,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : undefined,
     };
   } catch {
     return null;
   }
+}
+
+export function loadWorkoutDraft(templateId: string): WorkoutDraft | null {
+  const draft = loadAnyWorkoutDraft();
+  return draft && draft.templateId === templateId ? draft : null;
 }
 
 export function saveWorkoutDraft(draft: WorkoutDraft): void {

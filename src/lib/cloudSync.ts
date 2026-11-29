@@ -1,4 +1,4 @@
-import type { AppState } from '../types';
+import type { AppState, WorkoutDraft } from '../types';
 
 const CLOUD_SYNC_CONFIG_KEY = 'basetreino_cloud_sync_v1';
 
@@ -9,6 +9,7 @@ export interface CloudSyncConfig {
 
 export interface CloudSyncPayload {
   state: AppState;
+  draft: WorkoutDraft | null;
   updatedAt: number;
 }
 
@@ -17,6 +18,11 @@ export function normalizeWorkerUrl(raw: string): string {
   if (!trimmed) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   return `https://${trimmed}`;
+}
+
+export function toWsUrl(config: CloudSyncConfig): string {
+  const wsBase = config.workerUrl.replace(/^http/i, 'ws');
+  return `${wsBase}/ws?token=${encodeURIComponent(config.syncKey)}`;
 }
 
 export function loadCloudSyncConfig(): CloudSyncConfig | null {
@@ -84,7 +90,9 @@ export function consumePairingFromHash(): CloudSyncConfig | null {
     const hash = window.location.hash || '';
     if (!hash.startsWith('#sync=')) return null;
     const rawParam = hash.slice('#sync='.length);
-    const decoded = JSON.parse(decodeBase64Utf8(decodeURIComponent(rawParam))) as Partial<CloudSyncConfig>;
+    const decoded = JSON.parse(
+      decodeBase64Utf8(decodeURIComponent(rawParam))
+    ) as Partial<CloudSyncConfig>;
     if (!decoded.workerUrl || !decoded.syncKey) return null;
     const saved = saveCloudSyncConfig({
       workerUrl: decoded.workerUrl,
@@ -120,16 +128,22 @@ export async function pullCloudState(
 export async function pushCloudState(
   config: CloudSyncConfig,
   state: AppState,
+  draft: WorkoutDraft | null,
   force = false
 ): Promise<{ conflict: boolean; data: CloudSyncPayload }> {
-  const updatedAt = state.updatedAt || Date.now();
+  const updatedAt = Math.max(state.updatedAt || 0, draft?.updatedAt || 0) || Date.now();
   const res = await fetch(`${config.workerUrl}/sync`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${config.syncKey}`,
     },
-    body: JSON.stringify({ state: { ...state, updatedAt }, updatedAt, force }),
+    body: JSON.stringify({
+      state: { ...state, updatedAt },
+      draft,
+      updatedAt,
+      force,
+    }),
   });
   if (res.status === 401) {
     throw new Error('Chave de sincronização inválida.');
