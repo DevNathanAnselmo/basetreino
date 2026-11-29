@@ -1,10 +1,20 @@
 import { useMemo, useRef, useState } from 'react';
 import { getExerciseById } from '../data/exercises';
+import { buildPairingUrl, type CloudSyncConfig } from '../lib/cloudSync';
 import type { AppState, CompletedWorkoutSession } from '../types';
-import { Check, Copy, Download, Trash2, Upload } from 'lucide-react';
+import { Check, Cloud, Copy, Download, Link2, RefreshCw, Trash2, Upload } from 'lucide-react';
 
 interface HistoryViewProps {
   state: AppState;
+  syncConfig: CloudSyncConfig | null;
+  syncStatus: {
+    state: 'idle' | 'syncing' | 'ok' | 'error';
+    lastSyncedAt?: number;
+    message?: string;
+  };
+  onSaveSyncConfig: (config: CloudSyncConfig) => Promise<void>;
+  onDisconnectSync: () => void;
+  onManualSync: (mode: 'auto' | 'push' | 'pull') => Promise<void>;
   onImportState: (next: AppState) => void;
   onDeleteSession: (sessionId: string) => void;
 }
@@ -40,9 +50,21 @@ function parseIsoDate(iso: string): Date | null {
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
 
-export function HistoryView({ state, onImportState, onDeleteSession }: HistoryViewProps) {
+export function HistoryView({
+  state,
+  syncConfig,
+  syncStatus,
+  onSaveSyncConfig,
+  onDisconnectSync,
+  onManualSync,
+  onImportState,
+  onDeleteSession,
+}: HistoryViewProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedPair, setCopiedPair] = useState(false);
+  const [workerUrlInput, setWorkerUrlInput] = useState(syncConfig?.workerUrl || '');
+  const [syncKeyInput, setSyncKeyInput] = useState(syncConfig?.syncKey || '');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -224,6 +246,28 @@ export function HistoryView({ state, onImportState, onDeleteSession }: HistoryVi
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleConnectCloud = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (!workerUrlInput.trim() || !syncKeyInput.trim()) {
+      setErrorMsg('Informe a URL do Worker Cloudflare e a chave secreta de sincronização.');
+      return;
+    }
+    await onSaveSyncConfig({
+      workerUrl: workerUrlInput.trim(),
+      syncKey: syncKeyInput.trim(),
+    });
+    setStatusMsg('Conexão Cloudflare salva. Seus treinos agora sincronizam automaticamente.');
+  };
+
+  const handleCopyPairingLink = async () => {
+    if (!syncConfig) return;
+    await navigator.clipboard.writeText(buildPairingUrl(syncConfig));
+    setCopiedPair(true);
+    setTimeout(() => setCopiedPair(false), 2500);
+  };
+
   const formattedVolume =
     metrics.totalVolumeKg >= 10000
       ? `${(metrics.totalVolumeKg / 1000).toFixed(1).replace('.', ',')} t`
@@ -389,6 +433,129 @@ export function HistoryView({ state, onImportState, onDeleteSession }: HistoryVi
           )}
         </section>
       </div>
+
+      {/* Cloudflare Auto-Sync Card */}
+      <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/90 dark:bg-zinc-900/75">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Cloud className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              Sincronização automática (Cloudflare Worker)
+            </h2>
+          </div>
+          {syncConfig && (
+            <span className="font-mono-num text-xs text-zinc-500 dark:text-zinc-400">
+              {syncStatus.state === 'syncing'
+                ? 'Sincronizando...'
+                : syncStatus.state === 'error'
+                  ? syncStatus.message || 'Erro de sincronização'
+                  : syncStatus.lastSyncedAt
+                    ? `Atualizado às ${new Date(syncStatus.lastSyncedAt).toLocaleTimeString('pt-BR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}`
+                    : 'Conectado'}
+            </span>
+          )}
+        </div>
+
+        {syncConfig ? (
+          <div className="mt-4 space-y-3">
+            <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950/50 dark:text-zinc-300">
+              <div className="truncate font-mono-num">Worker: {syncConfig.workerUrl}</div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onManualSync('auto')}
+                disabled={syncStatus.state === 'syncing'}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-emerald-800 disabled:opacity-60 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncStatus.state === 'syncing' ? 'animate-spin' : ''}`}
+                />
+                Sincronizar agora
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyPairingLink}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-800 transition-colors duration-150 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+              >
+                {copiedPair ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <Link2 className="h-3.5 w-3.5" />
+                )}
+                {copiedPair ? 'Link copiado' : 'Copiar link para celular'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onManualSync('push')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition-colors duration-150 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+              >
+                Enviar este aparelho
+              </button>
+              <button
+                type="button"
+                onClick={() => onManualSync('pull')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition-colors duration-150 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+              >
+                Puxar da nuvem
+              </button>
+              <button
+                type="button"
+                onClick={onDisconnectSync}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 transition-colors duration-150 hover:bg-red-50 dark:border-red-900/70 dark:text-red-400 dark:hover:bg-red-950/40"
+              >
+                Desconectar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleConnectCloud} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-6">
+              <label
+                htmlFor="cf-worker-url"
+                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
+                URL do Worker Cloudflare
+              </label>
+              <input
+                id="cf-worker-url"
+                type="url"
+                value={workerUrlInput}
+                onChange={(e) => setWorkerUrlInput(e.target.value)}
+                placeholder="https://basetreino-sync.seu-usuario.workers.dev"
+                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label
+                htmlFor="cf-sync-key"
+                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
+                Chave secreta
+              </label>
+              <input
+                id="cf-sync-key"
+                type="password"
+                value={syncKeyInput}
+                onChange={(e) => setSyncKeyInput(e.target.value)}
+                placeholder="Cole a chave do Worker"
+                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+            </div>
+            <div className="flex items-end sm:col-span-2">
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              >
+                Conectar
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
 
       {/* Sync / Backup Card */}
       <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/90 dark:bg-zinc-900/75">

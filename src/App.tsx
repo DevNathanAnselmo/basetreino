@@ -1,5 +1,14 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { getExerciseById } from './data/exercises';
+import {
+  clearCloudSyncConfig,
+  consumePairingFromHash,
+  loadCloudSyncConfig,
+  pullCloudState,
+  pushCloudState,
+  saveCloudSyncConfig,
+  type CloudSyncConfig,
+} from './lib/cloudSync';
 import { loadAppState, saveAppState } from './lib/storage';
 import type {
   AppState,
@@ -8,7 +17,7 @@ import type {
   WorkoutTemplate,
 } from './types';
 import { WorkoutPlayerView } from './components/WorkoutPlayerView';
-import { BookOpen, Dumbbell, History, ListChecks, Moon, Sun } from 'lucide-react';
+import { BookOpen, Cloud, Dumbbell, History, ListChecks, Moon, RefreshCw, Sun } from 'lucide-react';
 
 const PlanBuilderView = lazy(() =>
   import('./components/PlanBuilderView').then((m) => ({ default: m.PlanBuilderView }))
@@ -40,6 +49,92 @@ export function App() {
     }
   });
   const [state, setState] = useState<AppState>(() => loadAppState());
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const [syncConfig, setSyncConfig] = useState<CloudSyncConfig | null>(() => {
+    const paired = consumePairingFromHash();
+    return paired || loadCloudSyncConfig();
+  });
+  const [syncStatus, setSyncStatus] = useState<{
+    state: 'idle' | 'syncing' | 'ok' | 'error';
+    lastSyncedAt?: number;
+    message?: string;
+  }>({ state: 'idle' });
+
+  const pushTimerRef = useRef<number | null>(null);
+  const lastPullAtRef = useRef<number>(0);
+
+  const runSync = useCallback(
+    async (
+      cfg: CloudSyncConfig,
+      mode: 'auto' | 'push' | 'pull' = 'auto',
+      overrideState?: AppState
+    ) => {
+      setSyncStatus((prev) => ({ ...prev, state: 'syncing', message: undefined }));
+      try {
+        const local = overrideState || stateRef.current;
+
+        if (mode === 'push') {
+          const res = await pushCloudState(cfg, local, true);
+          const synced = { ...res.data.state, updatedAt: res.data.updatedAt };
+          setState(synced);
+          saveAppState(synced);
+          setSyncStatus({ state: 'ok', lastSyncedAt: Date.now() });
+          return;
+        }
+
+        const { data } = await pullCloudState(cfg);
+        lastPullAtRef.current = Date.now();
+
+        if (!data) {
+          if ((local.updatedAt || 0) > 0 || local.history.length > 0) {
+            await pushCloudState(cfg, local, false);
+          }
+          setSyncStatus({ state: 'ok', lastSyncedAt: Date.now() });
+          return;
+        }
+
+        const cloudTs = data.updatedAt || 0;
+        const localTs = local.updatedAt || 0;
+
+        if (mode === 'pull' || cloudTs > localTs) {
+          const merged: AppState = { ...data.state, updatedAt: cloudTs };
+          setState(merged);
+          saveAppState(merged);
+        } else if (localTs > cloudTs) {
+          await pushCloudState(cfg, local, false);
+        }
+
+        setSyncStatus({ state: 'ok', lastSyncedAt: Date.now() });
+      } catch (err) {
+        setSyncStatus({
+          state: 'error',
+          message: err instanceof Error ? err.message : 'Falha ao sincronizar com Cloudflare.',
+        });
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!syncConfig) return;
+    runSync(syncConfig, 'auto');
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastPullAtRef.current < 8000) return;
+      if (pushTimerRef.current !== null) return;
+      runSync(syncConfig, 'auto');
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, [syncConfig, runSync]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -54,8 +149,33 @@ export function App() {
   }, [theme]);
 
   const updateState = (next: AppState) => {
-    setState(next);
-    saveAppState(next);
+    const stamped: AppState = { ...next, updatedAt: Date.now() };
+    setState(stamped);
+    saveAppState(stamped);
+
+    if (syncConfig) {
+      if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = window.setTimeout(() => {
+        pushTimerRef.current = null;
+        runSync(syncConfig, 'push', stamped);
+      }, 1000);
+    }
+  };
+
+  const handleSaveSyncConfig = async (cfg: CloudSyncConfig) => {
+    const saved = saveCloudSyncConfig(cfg);
+    setSyncConfig(saved);
+    await runSync(saved, 'auto');
+  };
+
+  const handleDisconnectSync = () => {
+    if (pushTimerRef.current) {
+      window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = null;
+    }
+    clearCloudSyncConfig();
+    setSyncConfig(null);
+    setSyncStatus({ state: 'idle' });
   };
 
   const handleSelectTemplate = (templateId: string) => {
@@ -156,15 +276,49 @@ export function App() {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-            aria-label={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-2.5 text-xs font-medium text-zinc-700 transition-colors duration-150 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-          >
-            {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{theme === 'dark' ? 'Claro' : 'Escuro'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {syncConfig && (
+              <button
+                type="button"
+                onClick={() => runSync(syncConfig, 'auto')}
+                title={
+                  syncStatus.state === 'error'
+                    ? syncStatus.message
+                    : syncStatus.state === 'syncing'
+                      ? 'Sincronizando na nuvem...'
+                      : 'Nuvem Cloudflare conectada — clique para sincronizar'
+                }
+                aria-label="Sincronizar com Cloudflare"
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-150 ${
+                  syncStatus.state === 'error'
+                    ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300'
+                    : 'border-zinc-200/80 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800'
+                }`}
+              >
+                {syncStatus.state === 'syncing' ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                )}
+                <span className="hidden sm:inline">
+                  {syncStatus.state === 'syncing'
+                    ? 'Sincronizando'
+                    : syncStatus.state === 'error'
+                      ? 'Erro sync'
+                      : 'Nuvem'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              aria-label={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-2.5 text-xs font-medium text-zinc-700 transition-colors duration-150 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{theme === 'dark' ? 'Claro' : 'Escuro'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -197,6 +351,11 @@ export function App() {
             {activeTab === 'history' && (
               <HistoryView
                 state={state}
+                syncConfig={syncConfig}
+                syncStatus={syncStatus}
+                onSaveSyncConfig={handleSaveSyncConfig}
+                onDisconnectSync={handleDisconnectSync}
+                onManualSync={(mode) => (syncConfig ? runSync(syncConfig, mode) : Promise.resolve())}
                 onImportState={updateState}
                 onDeleteSession={handleDeleteSession}
               />

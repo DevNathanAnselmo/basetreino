@@ -1,0 +1,8 @@
+name = "basetreino-sync"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Preencha o id após rodar: npx wrangler kv namespace create SYNC_KV
+# [[kv_namespaces]]
+# binding = "SYNC_KV"
+# id = "SEU_KV_NAMESPACE_ID"

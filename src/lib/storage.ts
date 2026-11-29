@@ -26,6 +26,7 @@ export function createDefaultState(): AppState {
     templates,
     history: [],
     activeTemplateId: templates[0]?.id || 'treino-a',
+    updatedAt: 0,
   };
 }
 
@@ -54,6 +55,7 @@ export function loadAppState(): AppState {
       templates,
       history,
       activeTemplateId,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     };
   } catch {
     return createDefaultState();

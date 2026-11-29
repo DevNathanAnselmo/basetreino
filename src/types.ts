@@ -91,4 +91,5 @@ export interface AppState {
   templates: WorkoutTemplate[];
   history: CompletedWorkoutSession[];
   activeTemplateId: string;
+  updatedAt?: number;
 }
