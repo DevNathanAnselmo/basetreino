@@ -154,3 +154,30 @@ export async function pushCloudState(
   const json = (await res.json()) as { conflict: boolean; data: CloudSyncPayload };
   return json;
 }
+
+export async function analyzeMachinePhoto(
+  config: CloudSyncConfig,
+  imageBase64: string,
+  mimeType: string,
+  availableExercises: Array<{ id: string; name: string }>,
+  kneeProtection: boolean
+): Promise<{ analysis: string }> {
+  const res = await fetch(`${config.workerUrl}/ai/machine`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.syncKey}`,
+    },
+    body: JSON.stringify({
+      imageBase64,
+      mimeType,
+      availableExercises,
+      kneeProtection,
+    }),
+  });
+  const json = (await res.json()) as { ok?: boolean; analysis?: string; error?: string };
+  if (!res.ok || !json.analysis) {
+    throw new Error(json.error || `Erro ao analisar aparelho (${res.status}).`);
+  }
+  return { analysis: json.analysis };
+}

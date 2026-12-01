@@ -4,7 +4,7 @@ const KV_KEY = 'basetreino:state';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
@@ -255,6 +255,93 @@ export default {
       }
       const stub = env.SYNC_HUB.get(env.SYNC_HUB.idFromName('global'));
       return stub.fetch(request);
+    }
+
+    if (url.pathname === '/ai/machine' && request.method === 'POST') {
+      if (!isAuthorizedHeader(request, env)) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      if (!env.GEMINI_API_KEY) {
+        return jsonResponse(
+          {
+            ok: false,
+            missingKey: true,
+            error: 'Configure GEMINI_API_KEY nos segredos do Worker para usar a câmera IA.',
+          },
+          503
+        );
+      }
+
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON body' }, 400);
+      }
+
+      if (!body?.imageBase64 || !body?.mimeType) {
+        return jsonResponse({ error: 'Imagem ausente.' }, 400);
+      }
+
+      const exerciseList = Array.isArray(body.availableExercises)
+        ? body.availableExercises.map((e) => `${e.name} (${e.id})`).join(', ')
+        : '';
+
+      const prompt = [
+        'Você é um treinador de musculação para iniciantes.',
+        body.kneeProtection
+          ? 'O aluno prioriza proteção patelar/joelho.'
+          : '',
+        'Analise a foto do aparelho/equipamento de academia e responda em português de forma direta e curta (máximo 5 linhas):',
+        '1. Nome do aparelho/exercício.',
+        '2. 2 dicas rápidas de ajuste (banco/altura/postura) seguras para iniciante.',
+        '3. Carga inicial sugerida (em kg).',
+        exerciseList ? `4. Exercício mais parecido no app: [${exerciseList}].` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      try {
+        const aiRes = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': env.GEMINI_API_KEY,
+          },
+          body: JSON.stringify({
+            model: 'gemini-4-hydrogen',
+            store: false,
+            input: [
+              { type: 'text', text: prompt },
+              { type: 'image', data: body.imageBase64, mime_type: body.mimeType },
+            ],
+          }),
+        });
+
+        const aiJson = await aiRes.json();
+        if (!aiRes.ok) {
+          return jsonResponse(
+            { ok: false, error: aiJson?.error?.message || `Erro Gemini (${aiRes.status})` },
+            502
+          );
+        }
+
+        const outputs = Array.isArray(aiJson?.outputs) ? aiJson.outputs : [];
+        const text =
+          aiJson?.output_text ||
+          outputs
+            .filter((o) => o?.type === 'text' && typeof o.text === 'string')
+            .map((o) => o.text)
+            .join('\n') ||
+          'Não foi possível identificar o aparelho com clareza.';
+
+        return jsonResponse({ ok: true, analysis: text });
+      } catch (err) {
+        return jsonResponse(
+          { ok: false, error: err instanceof Error ? err.message : 'Erro ao consultar Gemini.' },
+          500
+        );
+      }
     }
 
     return jsonResponse({ error: 'Not found' }, 404);

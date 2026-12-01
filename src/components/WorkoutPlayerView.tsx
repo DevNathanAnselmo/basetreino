@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { getExerciseById, MUSCLE_GROUP_LABELS } from '../data/exercises';
+import { EXERCISES, getExerciseById, MUSCLE_GROUP_LABELS } from '../data/exercises';
+import { analyzeMachinePhoto, loadCloudSyncConfig } from '../lib/cloudSync';
 import { getSuggestedNextLoad } from '../lib/workoutGenerator';
 import type {
   AppState,
@@ -14,6 +15,7 @@ import { ExerciseGuideModal } from './ExerciseGuideModal';
 import { ExerciseMediaPanel } from './ExerciseMediaPanel';
 import {
   BookOpen,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -27,6 +29,8 @@ import {
   SkipForward,
   TrendingUp,
   Trophy,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 
@@ -63,7 +67,7 @@ function playBeep() {
   }
 }
 
-function notifyRestDone() {
+function notifyRestDone(voiceEnabled: boolean) {
   playBeep();
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -72,6 +76,46 @@ function notifyRestDone() {
   } catch {
     // ignore vibration block
   }
+  if (voiceEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance('Descanso encerrado. Hora da próxima série.');
+      utter.lang = 'pt-BR';
+      utter.rate = 1.05;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore speech synthesis block
+    }
+  }
+}
+
+async function compressImageToBase64(file: File): Promise<{ base64: string; mimeType: string }> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Falha ao ler imagem.'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Imagem inválida.'));
+    el.src = dataUrl;
+  });
+
+  const maxSide = 800;
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas indisponível.');
+  ctx.drawImage(img, 0, 0, w, h);
+  const jpegUrl = canvas.toDataURL('image/jpeg', 0.82);
+  return { base64: jpegUrl.split(',')[1] || '', mimeType: 'image/jpeg' };
 }
 
 function formatElapsed(sec: number): string {
@@ -257,11 +301,19 @@ interface RestTrigger {
 /**
  * Isolated rest countdown pill with sound + vibration alert and +/-15s quick controls.
  */
-function RestTimerBar({ trigger }: { trigger: RestTrigger | null }) {
+function RestTimerBar({
+  trigger,
+  voiceEnabled,
+}: {
+  trigger: RestTrigger | null;
+  voiceEnabled: boolean;
+}) {
   const [restSeconds, setRestSeconds] = useState(0);
   const [restTotalSeconds, setRestTotalSeconds] = useState(60);
   const [restLabel, setRestLabel] = useState('');
   const timerRef = useRef<number | null>(null);
+  const voiceRef = useRef(voiceEnabled);
+  voiceRef.current = voiceEnabled;
 
   useEffect(() => {
     if (!trigger) return;
@@ -279,7 +331,7 @@ function RestTimerBar({ trigger }: { trigger: RestTrigger | null }) {
     timerRef.current = window.setInterval(() => {
       setRestSeconds((prev) => {
         if (prev <= 1) {
-          notifyRestDone();
+          notifyRestDone(voiceRef.current);
           return 0;
         }
         return prev - 1;
@@ -417,6 +469,16 @@ export function WorkoutPlayerView({
   const [notes, setNotes] = useState(() => initialDraft?.notes ?? '');
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [confirmResetDraft, setConfirmResetDraft] = useState(false);
+  const [voiceRestEnabled, setVoiceRestEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('basetreino_voice_rest') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const machinePhotoRef = useRef<HTMLInputElement>(null);
+  const [machineAnalyzing, setMachineAnalyzing] = useState(false);
+  const [machineResult, setMachineResult] = useState<{ text?: string; error?: string } | null>(null);
   const [completedSummary, setCompletedSummary] = useState<{
     templateName: string;
     totalSets: number;
@@ -673,7 +735,79 @@ export function WorkoutPlayerView({
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-zinc-200/80 bg-zinc-200/50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={machinePhotoRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              const cfg = loadCloudSyncConfig();
+              if (!cfg) {
+                setMachineResult({
+                  error: 'Conecte o Cloudflare Worker na aba Histórico para usar a câmera IA.',
+                });
+                return;
+              }
+              setMachineAnalyzing(true);
+              setMachineResult(null);
+              try {
+                const { base64, mimeType } = await compressImageToBase64(file);
+                const { analysis } = await analyzeMachinePhoto(
+                  cfg,
+                  base64,
+                  mimeType,
+                  EXERCISES.map((ex) => ({ id: ex.id, name: ex.name })),
+                  state.preferences.kneeProtection
+                );
+                setMachineResult({ text: analysis });
+              } catch (err) {
+                setMachineResult({
+                  error: err instanceof Error ? err.message : 'Erro ao analisar foto.',
+                });
+              } finally {
+                setMachineAnalyzing(false);
+              }
+            }}
+          />
+          <button
+            type="button"
+            disabled={machineAnalyzing}
+            onClick={() => machinePhotoRef.current?.click()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-zinc-200/80 bg-white px-3 text-xs font-medium text-zinc-700 transition-colors duration-150 hover:bg-zinc-100 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <Camera className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            {machineAnalyzing ? 'Analisando...' : 'Foto aparelho'}
+          </button>
+          <button
+            type="button"
+            aria-pressed={voiceRestEnabled}
+            onClick={() => {
+              setVoiceRestEnabled((prev) => {
+                const next = !prev;
+                try {
+                  localStorage.setItem('basetreino_voice_rest', next ? '1' : '0');
+                } catch {
+                  // ignore
+                }
+                return next;
+              });
+            }}
+            title="Avisar por voz quando o descanso terminar"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors duration-150 ${
+              voiceRestEnabled
+                ? 'border-emerald-500/60 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800'
+            }`}
+          >
+            {voiceRestEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            Voz
+          </button>
+          <div className="inline-flex rounded-xl border border-zinc-200/80 bg-zinc-200/50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
           {state.templates.map((tpl) => {
             const active = tpl.id === activeTemplate.id;
             return (
@@ -700,8 +834,34 @@ export function WorkoutPlayerView({
               </button>
             );
           })}
+          </div>
         </div>
       </div>
+
+      {machineResult && (
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-white p-4 text-xs dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="space-y-1">
+            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+              Análise do aparelho (Gemini)
+            </div>
+            {machineResult.error ? (
+              <p className="text-red-600 dark:text-red-400">{machineResult.error}</p>
+            ) : (
+              <p className="whitespace-pre-line leading-relaxed text-zinc-700 dark:text-zinc-300">
+                {machineResult.text}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar análise do aparelho"
+            onClick={() => setMachineResult(null)}
+            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {savedToast && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300">
@@ -786,7 +946,7 @@ export function WorkoutPlayerView({
       </div>
 
       {/* Circular Rest Timer Pill */}
-      <RestTimerBar trigger={restTrigger} />
+      <RestTimerBar trigger={restTrigger} voiceEnabled={voiceRestEnabled} />
 
       {/* Exercise Cards */}
       <div className="space-y-4">
@@ -988,7 +1148,7 @@ export function WorkoutPlayerView({
                               ex.name
                             )
                           }
-                          className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
+                          className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
                         >
                           <Minus className="h-3 w-3" />
                         </button>
@@ -1022,7 +1182,7 @@ export function WorkoutPlayerView({
                               ex.name
                             )
                           }
-                          className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
+                          className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
                         >
                           <Plus className="h-3 w-3" />
                         </button>
@@ -1045,7 +1205,7 @@ export function WorkoutPlayerView({
                               ex.name
                             )
                           }
-                          className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
+                          className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
                         >
                           <Minus className="h-3 w-3" />
                         </button>
@@ -1078,7 +1238,7 @@ export function WorkoutPlayerView({
                               ex.name
                             )
                           }
-                          className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
+                          className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
                         >
                           <Plus className="h-3 w-3" />
                         </button>
@@ -1098,7 +1258,7 @@ export function WorkoutPlayerView({
                             ex.name
                           )
                         }
-                        className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors duration-150 ${
+                        className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors duration-150 ${
                           s.completed
                             ? 'border-emerald-600 bg-emerald-600 text-white'
                             : 'border-zinc-300 bg-white text-zinc-400 hover:border-emerald-500 hover:text-emerald-600 dark:border-zinc-700 dark:bg-zinc-950'
