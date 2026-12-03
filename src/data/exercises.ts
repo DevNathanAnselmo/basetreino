@@ -614,7 +614,7 @@ export const EXERCISES: ExerciseInfo[] = [
     defaultRepMin: 12,
     defaultRepMax: 12,
     defaultRestSec: 60,
-    defaultLoadKg: 15,
+    defaultLoadKg: 12.5,
   },
   {
     id: 'elevacao-pelvica-maquina',
@@ -725,8 +725,8 @@ export const EXERCISES: ExerciseInfo[] = [
     defaultSets: 3,
     defaultRepMin: 10,
     defaultRepMax: 12,
-    defaultRestSec: 75,
-    defaultLoadKg: 10,
+    defaultRestSec: 60,
+    defaultLoadKg: 8,
   },
   {
     id: 'stiff-unilateral',

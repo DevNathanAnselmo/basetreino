@@ -87,13 +87,23 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
 
   const treinoC: WorkoutTemplate = {
     id: 'treino-c',
-    name: 'Treino C · Sexta (Perna Unilateral + Braços/Postura)',
-    subtitle: 'Passada, Stiff Unilateral, Remada Serrote, Crucifixo Inverso, Tríceps e Bíceps.',
+    name: 'Treino C · Sexta (Full Body Unilateral & Braços)',
+    subtitle: 'Passada, Cadeira Flexora Unilateral, Serrote, Crucifixo Inverso, Tríceps e Bíceps.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
       makeSlot('c', 1, pick('passada-estatica'), 'Estabilidade unilateral (cada perna) no padrão da corrida.', setsOverride),
-      makeSlot('c', 2, pick('stiff-unilateral'), 'Posterior e glúteo unilateral (cada perna) com apoio leve.', setsOverride),
-      makeSlot('c', 3, pick('remada-serrote'), 'Remada unilateral apoiada no banco (poupa a lombar).', setsOverride),
+      makeSlot('c', 2, pick('cadeira-flexora-unilateral'), 'Posteriores unilaterais (cada perna) isolados na máquina.', {
+        sets: compact ? 2 : 3,
+        repMin: 10,
+        repMax: 12,
+        restSec: 60,
+      }),
+      makeSlot('c', 3, pick('remada-serrote'), 'Remada unilateral apoiada no banco (poupa a lombar).', {
+        sets: compact ? 2 : 3,
+        repMin: 10,
+        repMax: 12,
+        restSec: 60,
+      }),
       makeSlot('c', 4, pick('crucifixo-inverso'), 'Posterior de ombro sentado no banco para postura.', setsOverride),
       makeSlot('c', 5, pick('triceps-corda'), 'Complemento ergonômico para tríceps.', setsOverride),
       ...(!compact ? [makeSlot('c', 6, pick('rosca-martelo'), 'Bíceps e antebraço com pegada neutra confortável.')] : []),
