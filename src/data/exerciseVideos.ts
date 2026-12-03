@@ -114,4 +114,52 @@ export const EXERCISE_VIDEOS: Record<string, ExerciseVideoInfo> = {
     title: 'Como Fazer Rosca Martelo Corretamente',
     isShort: true,
   },
+  'cadeira-abdutora': {
+    videoId: 'e2gmqTG1OgQ',
+    author: 'Leandro Twin',
+    title: 'Como fazer cadeira abdutora',
+    isShort: false,
+  },
+  'leg-press-unilateral': {
+    videoId: 'kLFKhGI8IBg',
+    author: 'CarlosMarques.personal',
+    title: 'Leg press 45 graus unilateral',
+    isShort: true,
+  },
+  'cadeira-flexora-unilateral': {
+    videoId: 'Zss6E3VU6X0',
+    author: 'Leandro Twin',
+    title: 'Como fazer cadeira flexora',
+    isShort: false,
+  },
+  'elevacao-pelvica-maquina': {
+    videoId: 'vTwjyOvy4g4',
+    author: 'Personal Reis',
+    title: 'Elevação pélvica na máquina',
+    isShort: true,
+  },
+  'supino-inclinado-halteres': {
+    videoId: 'wkUemXl4vFI',
+    author: 'NS Personal',
+    title: 'Supino Inclinado com Halteres',
+    isShort: true,
+  },
+  'abdominal-maquina': {
+    videoId: 'B_jKpkzXNlM',
+    author: 'Leandro Twin · BlueFit',
+    title: 'Como Fazer Abdominal na Máquina',
+    isShort: true,
+  },
+  'remada-serrote': {
+    videoId: 'q-G3dUw3E7I',
+    author: 'Leandro Twin · BlueFit',
+    title: 'Como Fazer Remada Serrote Unilateral',
+    isShort: true,
+  },
+  'stiff-unilateral': {
+    videoId: 'dVwxqF3NQKw',
+    author: 'Isabella Duarte Personal',
+    title: 'Stiff Unilateral com Halter',
+    isShort: true,
+  },
 };

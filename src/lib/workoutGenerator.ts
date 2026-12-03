@@ -23,10 +23,15 @@ function makeSlot(
 function adaptForDumbbellsOnly(exerciseId: string): string {
   const map: Record<string, string> = {
     'supino-maquina': 'supino-chao-halteres',
-    'puxada-frontal': 'remada-curvada-halteres',
-    'remada-baixa': 'remada-curvada-halteres',
+    'puxada-frontal': 'remada-serrote',
+    'remada-baixa': 'remada-serrote',
     'cadeira-extensora': 'agachamento',
     'triceps-corda': 'supino-chao-halteres',
+    'cadeira-abdutora': 'elevacao-pelvica',
+    'leg-press-unilateral': 'agachamento',
+    'cadeira-flexora-unilateral': 'stiff-unilateral',
+    'elevacao-pelvica-maquina': 'elevacao-pelvica',
+    'abdominal-maquina': 'prancha-isometrica',
   };
   const ex = getExerciseById(exerciseId);
   if (!ex || ex.equipment === 'halteres' || ex.equipment === 'peso_corporal') {
@@ -40,48 +45,56 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
   const pick = (id: string) => (isDumbbellOnly ? adaptForDumbbellsOnly(id) : id);
   const compact = prefs.sessionMinutes === 35;
   const setsOverride = compact ? { sets: 2 } : undefined;
-  const kneeSafeLegC = prefs.kneeProtection ? 'elevacao-pelvica' : 'cadeira-extensora';
 
   const treinoA: WorkoutTemplate = {
     id: 'treino-a',
-    name: 'Treino A · Full Body Base',
-    subtitle: 'Inferior + Superior + Core: agachamento, glúteo, supino, puxada e ombros.',
+    name: 'Treino A · Segunda (Perna Unilateral + Superiores Base)',
+    subtitle: 'Leg Press Unilateral, Abdutora, Elevação Pélvica, Supino, Puxada e Desenvolvimento.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
-      makeSlot('a', 1, pick('agachamento'), 'Base de força para pernas com controle de joelho.', setsOverride),
-      makeSlot('a', 2, pick('elevacao-pelvica'), 'Ativa glúteo máximo sem sobrecarga patelar.', setsOverride),
-      makeSlot('a', 3, pick('supino-maquina'), 'Empurrar horizontal guiado para peito e tríceps.', setsOverride),
-      makeSlot('a', 4, pick('puxada-frontal'), 'Fortalece dorsais e melhora postura torácica.', setsOverride),
-      makeSlot('a', 5, pick('desenvolvimento-halteres'), 'Ombros fortes com coluna apoiada no banco.', setsOverride),
-      ...(!compact ? [makeSlot('a', 6, pick('prancha-isometrica'), 'Estabilidade de quadril e lombar para corrida.')] : []),
+      makeSlot('a', 1, pick('leg-press-unilateral'), 'Corrige assimetria das pernas sem sobrecarregar lombar.', setsOverride),
+      makeSlot('a', 2, pick('cadeira-abdutora'), 'Fortalece glúteo médio para aliviar a banda iliotibial.', setsOverride),
+      makeSlot('a', 3, pick('elevacao-pelvica-maquina'), 'Glúteo máximo discreto na máquina, sem colchonete.', setsOverride),
+      makeSlot('a', 4, pick('supino-maquina'), 'Empurrar horizontal guiado para peito e tríceps.', setsOverride),
+      makeSlot('a', 5, pick('puxada-frontal'), 'Fortalece dorsais e melhora postura torácica.', setsOverride),
+      ...(!compact ? [makeSlot('a', 6, pick('desenvolvimento-halteres'), 'Ombros fortes com coluna apoiada no banco.')] : []),
     ],
   };
 
   const treinoB: WorkoutTemplate = {
     id: 'treino-b',
-    name: 'Treino B · Full Body Posterior & Remada',
-    subtitle: 'Inferior + Superior + Core: posteriores de coxa, panturrilha, remada e estabilidade.',
+    name: 'Treino B · Quarta (Quadril Leve + Remada/Ombro + Core)',
+    subtitle: 'Carga leve/moderada nas pernas para chegar inteiro no gol de quinta-feira.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
-      makeSlot('b', 1, pick('stiff-halteres'), 'Fortalece posteriores de coxa e glúteos para blindar o joelho.', setsOverride),
-      makeSlot('b', 2, pick('panturrilha-pe'), 'Melhora absorção de impacto em tornozelo e panturrilha.', setsOverride),
-      makeSlot('b', 3, pick('remada-baixa'), 'Puxada horizontal para escápulas e postura ereta.', setsOverride),
-      makeSlot('b', 4, pick('supino-chao-halteres'), 'Peitoral com proteção natural de ombro pelo chão.', setsOverride),
-      makeSlot('b', 5, pick('elevacao-lateral'), 'Fortalece ombro lateral com carga leve e simetria.', setsOverride),
-      ...(!compact ? [makeSlot('b', 6, pick('dead-bug'), 'Core profundo coordenado sem carga na lombar.')] : []),
+      makeSlot('b', 1, pick('cadeira-abdutora'), 'Carga leve/moderada para ativar glúteo médio sem fadigar.', {
+        sets: compact ? 2 : 3,
+        repMin: 15,
+        repMax: 15,
+      }),
+      makeSlot('b', 2, pick('cadeira-flexora-unilateral'), 'Carga moderada para posteriores sem cansar para quinta.', {
+        sets: 2,
+        repMin: 12,
+        repMax: 12,
+      }),
+      makeSlot('b', 3, pick('panturrilha-pe'), 'Panturrilha unilateral (cada perna) no Leg Press ou degrau.', setsOverride),
+      makeSlot('b', 4, pick('remada-baixa'), 'Puxada horizontal para escápulas e postura ereta.', setsOverride),
+      makeSlot('b', 5, pick('supino-inclinado-halteres'), 'Peitoral superior discreto no banco inclinado.', setsOverride),
+      makeSlot('b', 6, pick('elevacao-lateral'), 'Fortalece ombro lateral com carga leve e simetria.', setsOverride),
+      ...(!compact ? [makeSlot('b', 7, pick('abdominal-maquina'), 'Core na máquina, discreto e sem ir para o chão.')] : []),
     ],
   };
 
   const treinoC: WorkoutTemplate = {
     id: 'treino-c',
-    name: 'Treino C · Full Body Unilateral & Braços',
-    subtitle: 'Inferior + Superior + Core: equilíbrio em 1 perna, postura e complemento de braços.',
+    name: 'Treino C · Sexta (Perna Unilateral + Braços/Postura)',
+    subtitle: 'Passada, Stiff Unilateral, Remada Serrote, Crucifixo Inverso, Tríceps e Bíceps.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
-      makeSlot('c', 1, pick('passada-estatica'), 'Estabilidade unilateral (mesmo padrão da corrida).', setsOverride),
-      makeSlot('c', 2, pick(kneeSafeLegC), prefs.kneeProtection ? 'Reforço de glúteo sem estresse patelar.' : 'Quadríceps isolado controlado.', setsOverride),
-      makeSlot('c', 3, pick('remada-curvada-halteres'), 'Força de costas e estabilidade da coluna.', setsOverride),
-      makeSlot('c', 4, pick('crucifixo-inverso'), 'Posterior de ombro para postura alinhada.', setsOverride),
+      makeSlot('c', 1, pick('passada-estatica'), 'Estabilidade unilateral (cada perna) no padrão da corrida.', setsOverride),
+      makeSlot('c', 2, pick('stiff-unilateral'), 'Posterior e glúteo unilateral (cada perna) com apoio leve.', setsOverride),
+      makeSlot('c', 3, pick('remada-serrote'), 'Remada unilateral apoiada no banco (poupa a lombar).', setsOverride),
+      makeSlot('c', 4, pick('crucifixo-inverso'), 'Posterior de ombro sentado no banco para postura.', setsOverride),
       makeSlot('c', 5, pick('triceps-corda'), 'Complemento ergonômico para tríceps.', setsOverride),
       ...(!compact ? [makeSlot('c', 6, pick('rosca-martelo'), 'Bíceps e antebraço com pegada neutra confortável.')] : []),
     ],

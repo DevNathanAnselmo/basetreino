@@ -6,7 +6,7 @@ import { EXERCISE_VIDEOS } from '../src/data/exerciseVideos.ts';
 import { generateWorkoutPlan, getSuggestedNextLoad } from '../src/lib/workoutGenerator.ts';
 
 test('exercise library has complete beginner cues, 3D anatomical specs, and valid substitutes', () => {
-  assert.equal(EXERCISES.length, 18);
+  assert.equal(EXERCISES.length, 26);
   for (const ex of EXERCISES) {
     assert.ok(EXERCISE_SPECS_3D[ex.id], `${ex.id} missing 3D anatomical spec`);
     assert.ok(EXERCISE_VIDEOS[ex.id]?.videoId, `${ex.id} missing Brazilian YouTube video`);
@@ -38,10 +38,12 @@ test('generateWorkoutPlan builds Full Body A/B/C 3x, 2x, 4x splits and adapts fo
     equipmentAccess: 'full_gym',
   });
   assert.equal(threeDays.length, 3);
-  assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'agachamento'));
-  assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'supino-maquina'));
-  assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'stiff-halteres'));
-  assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'passada-estatica'));
+  assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'leg-press-unilateral'));
+  assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'cadeira-abdutora'));
+  assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'cadeira-flexora-unilateral'));
+  assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'abdominal-maquina'));
+  assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'stiff-unilateral'));
+  assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'remada-serrote'));
 
   const fourDaysDb = generateWorkoutPlan({
     daysPerWeek: 4,

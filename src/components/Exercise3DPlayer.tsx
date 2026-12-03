@@ -15,11 +15,16 @@ type ViewPreset = 'front' | 'back' | 'side';
 
 const POSTERIOR_EXERCISES = new Set([
   'elevacao-pelvica',
+  'elevacao-pelvica-maquina',
+  'cadeira-abdutora',
+  'cadeira-flexora-unilateral',
   'puxada-frontal',
   'stiff-halteres',
+  'stiff-unilateral',
   'panturrilha-pe',
   'remada-baixa',
   'remada-curvada-halteres',
+  'remada-serrote',
   'crucifixo-inverso',
   'triceps-corda',
 ]);
