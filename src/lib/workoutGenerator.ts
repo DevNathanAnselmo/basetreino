@@ -32,6 +32,7 @@ function adaptForDumbbellsOnly(exerciseId: string): string {
     'cadeira-flexora-unilateral': 'stiff-unilateral',
     'elevacao-pelvica-maquina': 'elevacao-pelvica',
     'abdominal-maquina': 'prancha-isometrica',
+    'crucifixo-inverso-maquina': 'crucifixo-inverso',
   };
   const ex = getExerciseById(exerciseId);
   if (!ex || ex.equipment === 'halteres' || ex.equipment === 'peso_corporal') {
@@ -87,8 +88,8 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
 
   const treinoC: WorkoutTemplate = {
     id: 'treino-c',
-    name: 'Treino C · Sexta (Full Body Unilateral & Braços)',
-    subtitle: 'Passada, Cadeira Flexora Unilateral, Serrote, Crucifixo Inverso, Tríceps e Bíceps.',
+    name: 'Treino C · Sexta (Pós-Futebol: Perna Unilateral & Braços)',
+    subtitle: 'Estável e discreto para encerrar a semana sem desgastar o joelho para a corrida leve de sábado.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
       makeSlot('c', 1, pick('passada-estatica'), 'Estabilidade unilateral (cada perna) no padrão da corrida.', setsOverride),
@@ -98,13 +99,13 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
         repMax: 12,
         restSec: 60,
       }),
-      makeSlot('c', 3, pick('remada-serrote'), 'Remada unilateral apoiada no banco (poupa a lombar).', {
+      makeSlot('c', 3, pick('remada-baixa'), 'Puxada horizontal sentada na polia para postura e costas.', {
         sets: compact ? 2 : 3,
         repMin: 10,
         repMax: 12,
         restSec: 60,
       }),
-      makeSlot('c', 4, pick('crucifixo-inverso'), 'Posterior de ombro sentado no banco para postura.', setsOverride),
+      makeSlot('c', 4, pick('crucifixo-inverso-maquina'), 'Posterior de ombro na máquina (ou halteres sentado) para postura.', setsOverride),
       makeSlot('c', 5, pick('triceps-corda'), 'Complemento ergonômico para tríceps.', setsOverride),
       ...(!compact ? [makeSlot('c', 6, pick('rosca-martelo'), 'Bíceps e antebraço com pegada neutra confortável.')] : []),
     ],

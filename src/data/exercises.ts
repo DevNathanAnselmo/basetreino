@@ -756,6 +756,34 @@ export const EXERCISES: ExerciseInfo[] = [
     defaultRestSec: 75,
     defaultLoadKg: 8,
   },
+  {
+    id: 'crucifixo-inverso-maquina',
+    name: 'Crucifixo Inverso na Máquina (Peck Deck Invertido)',
+    muscleGroup: 'ombros',
+    primaryMuscles: ['ombros'],
+    secondaryMuscles: ['costas'],
+    equipment: 'maquina',
+    equipmentLabel: 'Máquina (Peck Deck)',
+    kneeFriendly: true,
+    runnerBenefit: 'Fortalece posterior de ombro e postura torácica sentado na máquina, com apoio no peito.',
+    setup: [
+      'Ajuste o banco para que as manoplas fiquem na linha dos ombros e apoie o peito no encosto.',
+    ],
+    steps: [
+      'Abra os braços para trás mantendo os cotovelos levemente dobrados e ombros baixos.',
+      'Segure 1 segundo atrás e retorne devagar sem bater os pesos.',
+    ],
+    mistakes: [
+      'Encolher os ombros em direção às orelhas ou desencostar o peito do banco.',
+    ],
+    breathing: 'Solte ao abrir; puxe ao fechar.',
+    substitutes: ['crucifixo-inverso', 'remada-baixa'],
+    defaultSets: 3,
+    defaultRepMin: 12,
+    defaultRepMax: 15,
+    defaultRestSec: 60,
+    defaultLoadKg: 12.5,
+  },
 ];
 
 export const EXERCISE_MAP: Record<string, ExerciseInfo> = Object.fromEntries(

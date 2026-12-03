@@ -162,4 +162,10 @@ export const EXERCISE_VIDEOS: Record<string, ExerciseVideoInfo> = {
     title: 'Stiff Unilateral com Halter',
     isShort: true,
   },
+  'crucifixo-inverso-maquina': {
+    videoId: '5LNfbY1tKgs',
+    author: 'Leandro Twin · BlueFit',
+    title: 'Como Fazer Crucifixo Invertido na Máquina',
+    isShort: true,
+  },
 };

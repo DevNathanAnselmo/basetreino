@@ -26,6 +26,7 @@ const POSTERIOR_EXERCISES = new Set([
   'remada-curvada-halteres',
   'remada-serrote',
   'crucifixo-inverso',
+  'crucifixo-inverso-maquina',
   'triceps-corda',
 ]);
 

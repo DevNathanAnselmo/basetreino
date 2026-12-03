@@ -385,4 +385,17 @@ export const EXERCISE_SPECS_3D: Record<string, Exercise3DSpec> = {
     phase3Label: '3. Suba pelo calcanhar',
     formCue: 'Joelho semi-flexionado · quadril nivelado',
   },
+  'crucifixo-inverso-maquina': {
+    driver: { kind: 'expanded', id: 'reverse-fly' },
+    cameraPreset: [1.55, 1.4, -1.85],
+    target: [0, 1.15, 0],
+    primaryRegex: /posterior.*deltoid|spinous part of deltoid|infraspinatus|teres minor/i,
+    assistRegex: /rhomboid|trapezius/i,
+    primaryLabel: 'Deltoide posterior',
+    assistLabel: 'Romboides e Trapézio médio',
+    phase1Label: '1. Abra os braços para trás',
+    phase2Label: '2. Segure 1s juntando escápulas',
+    phase3Label: '3. Retorne devagar sem bater pesos',
+    formCue: 'Peito apoiado no encosto · ombros baixos',
+  },
 };
