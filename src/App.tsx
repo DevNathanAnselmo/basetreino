@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useRegisterSW } from 'virtual:pwa-register/react';
 import { getExerciseById } from './data/exercises';
+import { mergeAppStates } from './lib/backupSchema';
 import {
   clearCloudSyncConfig,
   consumePairingFromHash,
@@ -13,6 +15,7 @@ import {
 } from './lib/cloudSync';
 import {
   clearWorkoutDraft,
+  hydrateAppStateFromIdb,
   loadAnyWorkoutDraft,
   loadAppState,
   saveAppState,
@@ -80,9 +83,37 @@ export function App() {
   const pushTimerRef = useRef<number | null>(null);
   const lastPullAtRef = useRef<number>(0);
 
-  const applyCloudPayload = useCallback((payload: CloudSyncPayload) => {
+  const {
+    needRefresh: [needPwaRefresh, setNeedPwaRefresh],
+    updateServiceWorker,
+  } = useRegisterSW();
+
+  useEffect(() => {
+    let active = true;
+    hydrateAppStateFromIdb(stateRef.current).then(({ state: idbState, draft: idbDraft }) => {
+      if (!active) return;
+      if (idbState) {
+        stateRef.current = idbState;
+        setState(idbState);
+      }
+      if (idbDraft) {
+        draftRef.current = idbDraft;
+        setDraft(idbDraft);
+      }
+      if (idbState || idbDraft) {
+        setRemoteRevision((r) => r + 1);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const applyCloudPayload = useCallback((payload: CloudSyncPayload, mergeHistory = true) => {
     const cloudTs = payload.updatedAt || Date.now();
-    const nextState: AppState = { ...payload.state, updatedAt: cloudTs };
+    const nextState: AppState = mergeHistory
+      ? mergeAppStates(stateRef.current, { ...payload.state, updatedAt: cloudTs })
+      : { ...payload.state, updatedAt: cloudTs };
     stateRef.current = nextState;
     setState(nextState);
     saveAppState(nextState);
@@ -167,8 +198,10 @@ export function App() {
         const cloudTs = data.updatedAt || 0;
         const localTs = Math.max(local.updatedAt || 0, localDraft?.updatedAt || 0);
 
-        if (mode === 'pull' || cloudTs > localTs) {
-          applyCloudPayload(data);
+        if (mode === 'pull') {
+          applyCloudPayload(data, false);
+        } else if (cloudTs > localTs) {
+          applyCloudPayload(data, true);
         } else if (localTs > cloudTs) {
           await pushCloudState(cfg, local, localDraft, false);
         }
@@ -557,6 +590,32 @@ export function App() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 md:pb-10">
+        {needPwaRefresh && (
+          <div
+            role="status"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-50/90 px-4 py-2.5 text-xs dark:border-emerald-700/60 dark:bg-emerald-950/50"
+          >
+            <span className="font-medium text-emerald-900 dark:text-emerald-200">
+              Nova versão do BaseTreino disponível.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => updateServiceWorker(true)}
+                className="rounded-lg bg-emerald-700 px-3 py-1 font-medium text-white transition-colors duration-150 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              >
+                Atualizar agora
+              </button>
+              <button
+                type="button"
+                onClick={() => setNeedPwaRefresh(false)}
+                className="rounded-lg px-2 py-1 text-emerald-800 hover:bg-emerald-500/10 dark:text-emerald-300"
+              >
+                Depois
+              </button>
+            </div>
+          </div>
+        )}
         {activeTab === 'train' && (
           <WorkoutPlayerView
             state={state}

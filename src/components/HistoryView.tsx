@@ -1,7 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { getExerciseById } from '../data/exercises';
+import { getExerciseById, MUSCLE_GROUP_LABELS } from '../data/exercises';
+import { parseAndValidateAppState } from '../lib/backupSchema';
 import { buildPairingUrl, type CloudSyncConfig } from '../lib/cloudSync';
+import { ALL_MUSCLE_GROUPS, computeMuscleRecovery } from '../lib/recovery';
+import { getBest1RMSeries } from '../lib/strengthMetrics';
 import type { AppState, CompletedWorkoutSession } from '../types';
+import { MuscleDiagram } from './MuscleDiagram';
 import { Check, Cloud, Copy, Download, Link2, RefreshCw, Trash2, Upload } from 'lucide-react';
 
 interface HistoryViewProps {
@@ -200,6 +204,16 @@ export function HistoryView({
     return { points: pts.slice(-12), prWeight, prReps };
   }, [activeChartExId, state.history]);
 
+  const recoveryMap = useMemo(
+    () => computeMuscleRecovery(state.history),
+    [state.history]
+  );
+
+  const oneRmStats = useMemo(() => {
+    if (!activeChartExId) return { best1RMKg: 0 };
+    return getBest1RMSeries(activeChartExId, state.history);
+  }, [activeChartExId, state.history]);
+
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -217,12 +231,9 @@ export function HistoryView({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const parsed = JSON.parse(await file.text()) as AppState;
-      if (!parsed || !Array.isArray(parsed.templates)) {
-        throw new Error('Arquivo inválido do BaseTreino.');
-      }
-      onImportState(parsed);
-      setStatusMsg('Ficha e histórico importados com sucesso.');
+      const validated = parseAndValidateAppState(await file.text());
+      onImportState(validated);
+      setStatusMsg('Ficha e histórico importados e validados com sucesso.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao importar arquivo JSON.');
     } finally {
@@ -398,6 +409,7 @@ export function HistoryView({
               {chartSeries.points.length > 0 && (
                 <p className="font-mono-num mt-0.5 text-xs text-emerald-700 dark:text-emerald-400">
                   Recorde: {chartSeries.prWeight} kg × {chartSeries.prReps}
+                  {oneRmStats.best1RMKg > 0 ? ` · 1RM est. ${oneRmStats.best1RMKg} kg` : ''}
                 </p>
               )}
             </div>
@@ -434,6 +446,77 @@ export function HistoryView({
           )}
         </section>
       </div>
+
+      {/* Recuperação Muscular & Prontidão */}
+      <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/90 dark:bg-zinc-900/75">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Recuperação muscular
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Estimativa pelos treinos dos últimos 14 dias (toque em um grupo para ver detalhes).
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] text-zinc-500 dark:text-zinc-400">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              Recuperado
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              Moderado
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-rose-500" />
+              Fadigado
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="lg:col-span-5">
+            <MuscleDiagram recoveryMap={recoveryMap} />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:col-span-7">
+            {ALL_MUSCLE_GROUPS.map((m) => {
+              const info = recoveryMap[m];
+              const barColor =
+                info.status === 'recuperado'
+                  ? 'bg-emerald-500'
+                  : info.status === 'moderado'
+                    ? 'bg-amber-500'
+                    : 'bg-rose-500';
+              return (
+                <div
+                  key={m}
+                  className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60"
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs">
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                      {MUSCLE_GROUP_LABELS[m]}
+                    </span>
+                    <span className="font-mono-num font-semibold text-zinc-900 dark:text-zinc-100">
+                      {info.recoveryPct}%
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                    <div
+                      className={`h-full rounded-full ${barColor}`}
+                      style={{ width: `${info.recoveryPct}%` }}
+                    />
+                  </div>
+                  <div className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {info.lastTrainedIso
+                      ? `Último: ${formatShortDate(info.lastTrainedIso)}`
+                      : 'Sem estímulo recente'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       {/* Cloudflare Auto-Sync Card */}
       <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/90 dark:bg-zinc-900/75">

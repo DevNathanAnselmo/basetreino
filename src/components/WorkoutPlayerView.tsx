@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { EXERCISES, getExerciseById, MUSCLE_GROUP_LABELS } from '../data/exercises';
 import { analyzeMachinePhoto, loadCloudSyncConfig } from '../lib/cloudSync';
+import { checkUnilateralAsymmetry, estimate1RM } from '../lib/strengthMetrics';
+import { isWakeLockSupported, releaseWakeLock, requestWakeLock } from '../lib/wakeLock';
 import { getSuggestedNextLoad } from '../lib/workoutGenerator';
 import type {
   AppState,
@@ -14,6 +16,7 @@ import type {
 import { ExerciseGuideModal } from './ExerciseGuideModal';
 import { ExerciseMediaPanel } from './ExerciseMediaPanel';
 import {
+  AlertTriangle,
   BookOpen,
   Camera,
   Check,
@@ -27,6 +30,7 @@ import {
   Plus,
   RotateCcw,
   SkipForward,
+  Smartphone,
   TrendingUp,
   Trophy,
   Volume2,
@@ -311,16 +315,24 @@ function RestTimerBar({
   const [restSeconds, setRestSeconds] = useState(0);
   const [restTotalSeconds, setRestTotalSeconds] = useState(60);
   const [restLabel, setRestLabel] = useState('');
+  const [justFinished, setJustFinished] = useState(false);
   const timerRef = useRef<number | null>(null);
   const voiceRef = useRef(voiceEnabled);
   voiceRef.current = voiceEnabled;
 
   useEffect(() => {
     if (!trigger) return;
+    setJustFinished(false);
     setRestSeconds(trigger.seconds);
     setRestTotalSeconds(Math.max(15, trigger.seconds));
     setRestLabel(trigger.label);
   }, [trigger]);
+
+  useEffect(() => {
+    if (!justFinished) return;
+    const t = window.setTimeout(() => setJustFinished(false), 3800);
+    return () => window.clearTimeout(t);
+  }, [justFinished]);
 
   useEffect(() => {
     if (restSeconds <= 0) {
@@ -332,6 +344,7 @@ function RestTimerBar({
       setRestSeconds((prev) => {
         if (prev <= 1) {
           notifyRestDone(voiceRef.current);
+          setJustFinished(true);
           return 0;
         }
         return prev - 1;
@@ -342,7 +355,27 @@ function RestTimerBar({
     };
   }, [restSeconds > 0]);
 
-  if (restSeconds <= 0) return null;
+  if (restSeconds <= 0 && !justFinished) return null;
+
+  if (restSeconds <= 0 && justFinished) {
+    return (
+      <div
+        role="status"
+        className="sticky top-16 z-30 flex items-center justify-between gap-3 rounded-2xl border-2 border-emerald-500 bg-emerald-600 px-4 py-2.5 text-white shadow-lg"
+      >
+        <span className="text-xs font-semibold sm:text-sm">
+          Descanso concluído · Hora da próxima série ({restLabel})
+        </span>
+        <button
+          type="button"
+          onClick={() => setJustFinished(false)}
+          className="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-medium hover:bg-white/25"
+        >
+          Ok
+        </button>
+      </div>
+    );
+  }
 
   const timerRadius = 15;
   const timerCirc = 2 * Math.PI * timerRadius;
@@ -476,6 +509,20 @@ export function WorkoutPlayerView({
       return false;
     }
   });
+  const [wakeLockEnabled, setWakeLockEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('basetreino_wake_lock') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [unilateralSlots, setUnilateralSlots] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!wakeLockEnabled || !isWakeLockSupported()) return;
+    requestWakeLock();
+    return () => releaseWakeLock();
+  }, [wakeLockEnabled]);
   const machinePhotoRef = useRef<HTMLInputElement>(null);
   const [machineAnalyzing, setMachineAnalyzing] = useState(false);
   const [machineResult, setMachineResult] = useState<{ text?: string; error?: string } | null>(null);
@@ -616,6 +663,21 @@ export function WorkoutPlayerView({
       const current = prev[slotId];
       if (!current) return prev;
       return { ...prev, [slotId]: { ...current, easyFinish } };
+    });
+  };
+
+  const setSlotRir = (slotId: string, rir: 0 | 1 | 2 | 3 | 4) => {
+    setLogsBySlot((prev) => {
+      const current = prev[slotId];
+      if (!current) return prev;
+      return {
+        ...prev,
+        [slotId]: {
+          ...current,
+          easyFinish: rir >= 3 ? true : rir <= 1 ? false : current.easyFinish,
+          sets: current.sets.map((s) => ({ ...s, rir })),
+        },
+      };
     });
   };
 
@@ -807,6 +869,32 @@ export function WorkoutPlayerView({
             {voiceRestEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
             Voz
           </button>
+          {isWakeLockSupported() && (
+            <button
+              type="button"
+              aria-pressed={wakeLockEnabled}
+              onClick={() => {
+                setWakeLockEnabled((prev) => {
+                  const next = !prev;
+                  try {
+                    localStorage.setItem('basetreino_wake_lock', next ? '1' : '0');
+                  } catch {
+                    // ignore
+                  }
+                  return next;
+                });
+              }}
+              title="Manter a tela do celular acesa durante o treino"
+              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors duration-150 ${
+                wakeLockEnabled
+                  ? 'border-emerald-500/60 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Tela acesa</span>
+            </button>
+          )}
           <div className="inline-flex rounded-xl border border-zinc-200/80 bg-zinc-200/50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
           {state.templates.map((tpl) => {
             const active = tpl.id === activeTemplate.id;
@@ -1076,6 +1164,25 @@ export function WorkoutPlayerView({
                     <BookOpen className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     Execução / Trocar
                   </button>
+                  {ex.unilateral && (
+                    <button
+                      type="button"
+                      aria-pressed={Boolean(unilateralSlots[slot.slotId])}
+                      onClick={() =>
+                        setUnilateralSlots((prev) => ({
+                          ...prev,
+                          [slot.slotId]: !prev[slot.slotId],
+                        }))
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ${
+                        unilateralSlots[slot.slotId]
+                          ? 'border-emerald-500/70 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          : 'border-zinc-200/90 bg-zinc-50/80 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      Lado E / D
+                    </button>
+                  )}
                   {allDone && (
                     <button
                       type="button"
@@ -1270,6 +1377,54 @@ export function WorkoutPlayerView({
                         <Check className="h-4 w-4" />
                       </button>
                     </div>
+                    {ex.unilateral && unilateralSlots[slot.slotId] && (
+                      <div className="col-span-12 mt-1 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200/70 bg-zinc-50/70 px-2.5 py-1.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-950/50">
+                        <span className="font-medium text-zinc-500 dark:text-zinc-400">
+                          Lado E (vs Dir):
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300">
+                            <span>Carga</span>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="0"
+                              value={s.leftWeightKg ?? s.weightKg}
+                              onChange={(e) =>
+                                updateSet(
+                                  slot.slotId,
+                                  idx,
+                                  { leftWeightKg: Math.max(0, Number(e.target.value) || 0) },
+                                  slot.restSec,
+                                  ex.name
+                                )
+                              }
+                              className="font-mono-num w-14 rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-center text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                            />
+                            <span>kg</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300">
+                            <span>Reps</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="120"
+                              value={s.leftReps ?? s.reps}
+                              onChange={(e) =>
+                                updateSet(
+                                  slot.slotId,
+                                  idx,
+                                  { leftReps: Math.max(0, Number(e.target.value) || 0) },
+                                  slot.restSec,
+                                  ex.name
+                                )
+                              }
+                              className="font-mono-num w-12 rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-center text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1297,22 +1452,71 @@ export function WorkoutPlayerView({
                 </button>
               )}
 
+              {ex.unilateral && (() => {
+                const asym = checkUnilateralAsymmetry(sets);
+                if (!asym.hasAsymmetry || !asym.message) return null;
+                return (
+                  <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{asym.message}</span>
+                  </div>
+                );
+              })()}
+
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(slotData?.easyFinish)}
-                    onChange={(e) => toggleEasyFinish(slot.slotId, e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-zinc-300 accent-emerald-600"
-                  />
-                  Terminei com folga (subir +2,5 kg na próxima)
-                </label>
-                {allDone && (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Concluído
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(slotData?.easyFinish)}
+                      onChange={(e) => toggleEasyFinish(slot.slotId, e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-zinc-300 accent-emerald-600"
+                    />
+                    Terminei com folga (subir +2,5 kg)
+                  </label>
+                  <div className="flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <span>Esforço (RIR):</span>
+                    {([3, 2, 1, 0] as const).map((val) => {
+                      const activeRir = sets.find((s) => s.rir !== undefined)?.rir === val;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => setSlotRir(slot.slotId, val)}
+                          className={`font-mono-num rounded border px-1.5 py-0.5 text-[11px] transition-colors duration-150 ${
+                            activeRir
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                          }`}
+                        >
+                          {val === 3 ? '3+' : val}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {(() => {
+                    const bestSet = sets.reduce<{ w: number; r: number } | null>((acc, s) => {
+                      if (s.weightKg <= 0 || s.reps <= 0) return acc;
+                      const est = estimate1RM(s.weightKg, s.reps);
+                      if (!acc || est > estimate1RM(acc.w, acc.r)) return { w: s.weightKg, r: s.reps };
+                      return acc;
+                    }, null);
+                    const est1rm = bestSet ? estimate1RM(bestSet.w, bestSet.r) : 0;
+                    return est1rm > 0 ? (
+                      <span className="font-mono-num text-[11px] text-zinc-500 dark:text-zinc-400">
+                        1RM est. ~{est1rm} kg
+                      </span>
+                    ) : null;
+                  })()}
+                  {allDone && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Concluído
+                    </span>
+                  )}
+                </div>
               </div>
             </article>
           );

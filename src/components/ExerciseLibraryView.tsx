@@ -3,6 +3,7 @@ import { EXERCISES, MUSCLE_GROUP_LABELS } from '../data/exercises';
 import { EXERCISE_VIDEOS } from '../data/exerciseVideos';
 import type { ExerciseInfo, MuscleGroupId } from '../types';
 import { ExerciseGuideModal } from './ExerciseGuideModal';
+import { MuscleDiagram } from './MuscleDiagram';
 import { BookOpen, Search } from 'lucide-react';
 
 export function ExerciseLibraryView() {
@@ -120,7 +121,7 @@ export function ExerciseLibraryView() {
                 className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-zinc-200/80 bg-white text-left transition-colors duration-150 hover:border-emerald-500/70 hover:bg-zinc-50/70 dark:border-zinc-800/90 dark:bg-zinc-900/75 dark:hover:border-emerald-600/70 dark:hover:bg-zinc-800/50"
               >
                 <div className="w-full">
-                  {video && (
+                  {video ? (
                     <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
                       <img
                         src={`https://i.ytimg.com/vi/${video.videoId}/mqdefault.jpg`}
@@ -131,6 +132,14 @@ export function ExerciseLibraryView() {
                       <div
                         aria-hidden="true"
                         className="absolute inset-0 bg-gradient-to-t from-zinc-950/70 via-transparent to-transparent"
+                      />
+                    </div>
+                  ) : (
+                    <div className="p-3 pb-0">
+                      <MuscleDiagram
+                        primary={ex.primaryMuscles}
+                        secondary={ex.secondaryMuscles}
+                        compact
                       />
                     </div>
                   )}

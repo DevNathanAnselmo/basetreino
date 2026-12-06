@@ -31,6 +31,7 @@ export interface ExerciseInfo {
   defaultRepMax: number;
   defaultRestSec: number;
   defaultLoadKg: number;
+  unilateral?: boolean;
 }
 
 export interface WorkoutExerciseSlot {
@@ -64,6 +65,9 @@ export interface LoggedSet {
   weightKg: number;
   reps: number;
   completed: boolean;
+  rir?: 0 | 1 | 2 | 3 | 4;
+  leftWeightKg?: number;
+  leftReps?: number;
 }
 
 export interface LoggedExercise {

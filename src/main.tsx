@@ -11,14 +11,6 @@ Sentry.init({
   tracesSampleRate: 0.2,
 });
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // ignore sw registration errors
-    });
-  });
-}
-
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Sentry.ErrorBoundary

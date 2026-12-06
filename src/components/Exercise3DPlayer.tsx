@@ -22,11 +22,13 @@ const POSTERIOR_EXERCISES = new Set([
   'stiff-halteres',
   'stiff-unilateral',
   'panturrilha-pe',
+  'panturrilha-sentado',
   'remada-baixa',
   'remada-curvada-halteres',
   'remada-serrote',
   'crucifixo-inverso',
   'crucifixo-inverso-maquina',
+  'face-pull-polia',
   'triceps-corda',
 ]);
 
@@ -39,6 +41,37 @@ const CAMERA_PRESETS: Record<ViewPreset, [number, number, number]> = {
 
 function getDefaultView(exerciseId: string): ViewPreset {
   return POSTERIOR_EXERCISES.has(exerciseId) ? 'back' : 'front';
+}
+
+const ANATOMY_PT_MAP: Array<[RegExp, string]> = [
+  [/rectus femoris|vastus lateralis|vastus medialis|vastus intermedius/i, 'Quadríceps femoral'],
+  [/gluteus maximus/i, 'Glúteo máximo'],
+  [/gluteus medius|gluteus minimus/i, 'Glúteo médio / mínimo'],
+  [/biceps femoris|semitendinosus|semimembranosus/i, 'Posterior de coxa (Isquiotibiais)'],
+  [/adductor|gracilis|pectineus/i, 'Adutores da coxa'],
+  [/gastrocnemius/i, 'Panturrilha (Gastrocnêmio)'],
+  [/soleus/i, 'Panturrilha profunda (Sóleo)'],
+  [/tibialis|fibularis/i, 'Tibial / Fibulares'],
+  [/pectoralis major/i, 'Peitoral maior'],
+  [/pectoralis minor/i, 'Peitoral menor'],
+  [/latissimus dorsi/i, 'Latíssimo do dorso (Dorsais)'],
+  [/trapezius/i, 'Trapézio'],
+  [/rhomboid/i, 'Romboides'],
+  [/erector spinae|iliocostalis|longissimus/i, 'Eretores da espinha'],
+  [/deltoid/i, 'Deltoide (Ombro)'],
+  [/infraspinatus|teres minor|supraspinatus|subscapularis/i, 'Manguito rotador'],
+  [/biceps brachii/i, 'Bíceps braquial'],
+  [/brachialis|brachioradialis/i, 'Braquial / Antebraço'],
+  [/triceps brachii/i, 'Tríceps braquial'],
+  [/rectus abdominis/i, 'Reto abdominal'],
+  [/external oblique|internal oblique|transversus abdominis/i, 'Oblíquos / Core'],
+];
+
+function translateAnatomyName(raw: string): string {
+  for (const [regex, pt] of ANATOMY_PT_MAP) {
+    if (regex.test(raw)) return pt;
+  }
+  return raw.replace(/[_.-]+/g, ' ').trim();
 }
 
 export function Exercise3DPlayer({
@@ -55,9 +88,11 @@ export function Exercise3DPlayer({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [viewPreset, setViewPreset] = useState<ViewPreset>(() => getDefaultView(exerciseId));
+  const [tappedMuscle, setTappedMuscle] = useState<string | null>(null);
 
   useEffect(() => {
     setViewPreset(getDefaultView(exerciseId));
+    setTappedMuscle(null);
   }, [exerciseId]);
 
   useEffect(() => {
@@ -91,7 +126,6 @@ export function Exercise3DPlayer({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // 3-point studio lighting + subtle base disc for grounding
     const hemi = new THREE.HemisphereLight(0xf4f4f5, 0x18181b, 1.05);
     scene.add(hemi);
     const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.55);
@@ -124,9 +158,52 @@ export function Exercise3DPlayer({
     controls.addEventListener('change', renderOnce);
     controlsRef.current = controls;
 
+    let interactiveMuscles: THREE.Group | null = null;
+    const raycaster = new THREE.Raycaster();
+    let pointerDownPos: { x: number; y: number } | null = null;
+
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!pointerDownPos || !interactiveMuscles) return;
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      pointerDownPos = null;
+      if (Math.hypot(dx, dy) > 6) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(interactiveMuscles.children, true);
+      const hitMesh = hits.find((h) => {
+        const mesh = h.object as THREE.Mesh;
+        const ud = Object.keys(mesh.userData).length ? mesh.userData : mesh.parent?.userData || {};
+        return String(ud.zmat || '') !== 'Tendon';
+      });
+      if (!hitMesh) {
+        setTappedMuscle(null);
+        return;
+      }
+      const mesh = hitMesh.object as THREE.Mesh;
+      const ud = Object.keys(mesh.userData).length ? mesh.userData : mesh.parent?.userData || {};
+      const zname = String(ud.zname || mesh.name || '').trim();
+      if (zname) {
+        setTappedMuscle(translateAnatomyName(zname));
+      }
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
     createStaticMuscleModel(spec)
       .then((model) => {
         if (cancelled) return;
+        interactiveMuscles = (model.children[0] as THREE.Group) || model;
         scene.add(model);
         setLoading(false);
         renderOnce();
@@ -151,6 +228,8 @@ export function Exercise3DPlayer({
     return () => {
       cancelled = true;
       window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.removeEventListener('change', renderOnce);
       controls.dispose();
       renderer.dispose();
@@ -175,9 +254,10 @@ export function Exercise3DPlayer({
 
   return (
     <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-950 text-zinc-100">
-      {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 px-3.5 py-2 text-xs">
-        <span className="text-zinc-400">Músculos ativados (3D) · arraste para girar</span>
+        <span className="text-zinc-400">
+          Anatomia 3D · arraste para girar ou toque em um músculo
+        </span>
         <div className="flex flex-wrap items-center gap-1">
           {(
             [
@@ -214,13 +294,17 @@ export function Exercise3DPlayer({
         </div>
       </div>
 
-      {/* 3D Canvas Container */}
       <div className="relative">
         <div
           ref={mountRef}
           className={`w-full cursor-grab active:cursor-grabbing ${compact ? 'h-64' : 'h-80'}`}
           aria-label={`Anatomia 3D dos músculos ativados em ${exerciseName}`}
         />
+        {tappedMuscle && (
+          <div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-emerald-500/40 bg-zinc-950/90 px-2.5 py-1 text-xs font-medium text-emerald-300 shadow-md">
+            Músculo: {tappedMuscle}
+          </div>
+        )}
         {loading && (
           <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/85 text-xs text-zinc-300">
             Carregando anatomia 3D...
@@ -233,7 +317,6 @@ export function Exercise3DPlayer({
         )}
       </div>
 
-      {/* Muscle Activation Legend + Cue */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 bg-zinc-950 px-3.5 py-2.5 text-[11px]">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-zinc-200">
