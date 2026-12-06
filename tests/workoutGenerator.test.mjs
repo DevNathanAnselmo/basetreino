@@ -45,7 +45,7 @@ test('generateWorkoutPlan builds Full Body A/B/C 3x, 2x, 4x splits and adapts fo
   assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'abdominal-maquina'));
   assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'cadeira-flexora-unilateral'));
   assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'remada-baixa'));
-  assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'crucifixo-inverso-maquina'));
+  assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'supino-maquina'));
 
   const fourDaysDb = generateWorkoutPlan({
     daysPerWeek: 4,

@@ -89,7 +89,7 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
   const treinoC: WorkoutTemplate = {
     id: 'treino-c',
     name: 'Treino C · Sexta (Pós-Futebol: Perna Unilateral & Braços)',
-    subtitle: 'Estável e discreto para encerrar a semana sem desgastar o joelho para a corrida leve de sábado.',
+    subtitle: 'Passada, Cadeira Flexora Unilateral, Remada Baixa, Supino Máquina, Tríceps e Bíceps.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
       makeSlot('c', 1, pick('passada-estatica'), 'Cada perna: comece pela mais fraca e iguale as reps na mais forte.', setsOverride),
@@ -105,7 +105,7 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
         repMax: 12,
         restSec: 60,
       }),
-      makeSlot('c', 4, pick('crucifixo-inverso-maquina'), 'Posterior de ombro na máquina (ou halteres sentado) para postura.', setsOverride),
+      makeSlot('c', 4, pick('supino-maquina'), 'Empurrar horizontal guiado para equilibrar com a remada.', setsOverride),
       makeSlot('c', 5, pick('triceps-corda'), 'Complemento ergonômico para tríceps.', setsOverride),
       ...(!compact ? [makeSlot('c', 6, pick('rosca-martelo'), 'Bíceps e antebraço com pegada neutra confortável.')] : []),
     ],
