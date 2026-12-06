@@ -1110,9 +1110,12 @@ export function WorkoutPlayerView({
 
               {/* Precision Sets Rows */}
               <div className="mt-4 divide-y divide-zinc-100 rounded-xl border border-zinc-200/80 dark:divide-zinc-800/80 dark:border-zinc-800/90">
-                <div className="grid grid-cols-12 gap-2 bg-zinc-50/80 px-3 py-2 text-[11px] font-medium text-zinc-500 dark:bg-zinc-950/60 dark:text-zinc-400">
-                  <div className="col-span-2">Série</div>
-                  <div className="col-span-4">Carga</div>
+                <div className="grid grid-cols-12 gap-1.5 bg-zinc-50/80 px-2 py-2 text-[11px] font-medium text-zinc-500 sm:gap-2 sm:px-3 dark:bg-zinc-950/60 dark:text-zinc-400">
+                  <div className="col-span-1 text-center sm:col-span-2 sm:text-left">
+                    <span className="sm:hidden">#</span>
+                    <span className="hidden sm:inline">Série</span>
+                  </div>
+                  <div className="col-span-5 sm:col-span-4">Carga (kg)</div>
                   <div className="col-span-4">Repetições</div>
                   <div className="col-span-2 text-right">Ok</div>
                 </div>
@@ -1120,7 +1123,7 @@ export function WorkoutPlayerView({
                 {sets.map((s, idx) => (
                   <div
                     key={s.setNumber}
-                    className={`grid grid-cols-12 items-center gap-2 px-3 py-2 transition-colors duration-150 ${
+                    className={`grid grid-cols-12 items-center gap-1.5 px-2 py-2 transition-colors duration-150 sm:gap-2 sm:px-3 ${
                       s.completed
                         ? 'bg-emerald-50/40 dark:bg-emerald-950/20'
                         : idx === nextSetIdx
@@ -1128,10 +1131,10 @@ export function WorkoutPlayerView({
                           : 'bg-white dark:bg-zinc-900/40'
                     }`}
                   >
-                    <div className="font-mono-num col-span-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    <div className="font-mono-num col-span-1 text-center text-xs font-medium text-zinc-500 sm:col-span-2 sm:text-left dark:text-zinc-400">
                       {s.setNumber}
                     </div>
-                    <div className="col-span-4">
+                    <div className="col-span-5 sm:col-span-4">
                       <label htmlFor={`w-${slot.slotId}-${idx}`} className="sr-only">
                         Carga série {s.setNumber}
                       </label>
@@ -1148,7 +1151,7 @@ export function WorkoutPlayerView({
                               ex.name
                             )
                           }
-                          className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
+                          className="flex h-9 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 sm:w-8 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
                         >
                           <Minus className="h-3 w-3" />
                         </button>
@@ -1169,7 +1172,7 @@ export function WorkoutPlayerView({
                           }
                           className="font-mono-num min-w-0 w-full bg-transparent text-center text-sm font-medium text-zinc-900 outline-none [appearance:textfield] dark:text-zinc-100 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
-                        <span className="shrink-0 pr-0.5 text-[10px] text-zinc-400">kg</span>
+                        <span className="hidden shrink-0 pr-0.5 text-[10px] text-zinc-400 sm:inline">kg</span>
                         <button
                           type="button"
                           aria-label={`Aumentar carga da série ${s.setNumber}`}
@@ -1182,7 +1185,7 @@ export function WorkoutPlayerView({
                               ex.name
                             )
                           }
-                          className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
+                          className="flex h-9 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 sm:w-8 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
                         >
                           <Plus className="h-3 w-3" />
                         </button>
@@ -1205,7 +1208,7 @@ export function WorkoutPlayerView({
                               ex.name
                             )
                           }
-                          className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
+                          className="flex h-9 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 sm:w-8 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
                         >
                           <Minus className="h-3 w-3" />
                         </button>
@@ -1238,7 +1241,7 @@ export function WorkoutPlayerView({
                               ex.name
                             )
                           }
-                          className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
+                          className="flex h-9 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:bg-zinc-200 sm:w-8 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:active:bg-zinc-700"
                         >
                           <Plus className="h-3 w-3" />
                         </button>
