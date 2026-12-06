@@ -39,6 +39,7 @@ test('generateWorkoutPlan builds Full Body A/B/C 3x, 2x, 4x splits and adapts fo
   });
   assert.equal(threeDays.length, 3);
   assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'leg-press-unilateral'));
+  assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'panturrilha-pe'));
   assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'cadeira-abdutora'));
   assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'cadeira-flexora-unilateral'));
   assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'abdominal-maquina'));

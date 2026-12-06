@@ -50,12 +50,12 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
   const treinoA: WorkoutTemplate = {
     id: 'treino-a',
     name: 'Treino A · Segunda (Perna Unilateral + Superiores Base)',
-    subtitle: 'Leg Press Unilateral, Abdutora, Elevação Pélvica, Supino, Puxada e Desenvolvimento.',
+    subtitle: 'Leg Press Unilateral, Panturrilha Unilateral, Abdutora, Supino, Puxada e Desenvolvimento.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
-      makeSlot('a', 1, pick('leg-press-unilateral'), 'Corrige assimetria das pernas sem sobrecarregar lombar.', setsOverride),
-      makeSlot('a', 2, pick('cadeira-abdutora'), 'Fortalece glúteo médio para aliviar a banda iliotibial.', setsOverride),
-      makeSlot('a', 3, pick('elevacao-pelvica-maquina'), 'Glúteo máximo discreto na máquina, sem colchonete.', setsOverride),
+      makeSlot('a', 1, pick('leg-press-unilateral'), 'Cada perna: comece pela mais fraca e iguale as reps na mais forte.', setsOverride),
+      makeSlot('a', 2, pick('panturrilha-pe'), 'No próprio Leg Press (cada perna): comece pela mais fraca e iguale.', setsOverride),
+      makeSlot('a', 3, pick('cadeira-abdutora'), 'Fortalece glúteo médio para aliviar a banda iliotibial.', setsOverride),
       makeSlot('a', 4, pick('supino-maquina'), 'Empurrar horizontal guiado para peito e tríceps.', setsOverride),
       makeSlot('a', 5, pick('puxada-frontal'), 'Fortalece dorsais e melhora postura torácica.', setsOverride),
       ...(!compact ? [makeSlot('a', 6, pick('desenvolvimento-halteres'), 'Ombros fortes com coluna apoiada no banco.')] : []),
@@ -73,12 +73,12 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
         repMin: 15,
         repMax: 15,
       }),
-      makeSlot('b', 2, pick('cadeira-flexora-unilateral'), 'Carga moderada para posteriores sem cansar para quinta.', {
+      makeSlot('b', 2, pick('cadeira-flexora-unilateral'), 'Cada perna (carga moderada): comece pela mais fraca e iguale.', {
         sets: 2,
         repMin: 12,
         repMax: 12,
       }),
-      makeSlot('b', 3, pick('panturrilha-pe'), 'Panturrilha unilateral (cada perna) no Leg Press ou degrau.', setsOverride),
+      makeSlot('b', 3, pick('panturrilha-pe'), 'Cada perna (Leg Press ou degrau): comece pela mais fraca e iguale.', setsOverride),
       makeSlot('b', 4, pick('remada-baixa'), 'Puxada horizontal para escápulas e postura ereta.', setsOverride),
       makeSlot('b', 5, pick('supino-inclinado-halteres'), 'Peitoral superior discreto no banco inclinado.', setsOverride),
       makeSlot('b', 6, pick('elevacao-lateral'), 'Fortalece ombro lateral com carga leve e simetria.', setsOverride),
@@ -92,8 +92,8 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
     subtitle: 'Estável e discreto para encerrar a semana sem desgastar o joelho para a corrida leve de sábado.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
-      makeSlot('c', 1, pick('passada-estatica'), 'Estabilidade unilateral (cada perna) no padrão da corrida.', setsOverride),
-      makeSlot('c', 2, pick('cadeira-flexora-unilateral'), 'Posteriores unilaterais (cada perna) isolados na máquina.', {
+      makeSlot('c', 1, pick('passada-estatica'), 'Cada perna: comece pela mais fraca e iguale as reps na mais forte.', setsOverride),
+      makeSlot('c', 2, pick('cadeira-flexora-unilateral'), 'Cada perna na máquina: comece pela mais fraca e iguale.', {
         sets: compact ? 2 : 3,
         repMin: 10,
         repMax: 12,
