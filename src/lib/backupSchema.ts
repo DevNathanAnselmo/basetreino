@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AppState, CompletedWorkoutSession } from '../types.ts';
+import type { AppState, CompletedWorkoutSession, WorkoutDraft } from '../types.ts';
 
 const LoggedSetSchema = z.object({
   setNumber: z.number().int().min(1).max(30),
@@ -141,6 +141,69 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
     templates: base.templates,
     history: mergedHistory,
     activeTemplateId: activeId,
+    updatedAt: Math.max(localTs, remoteTs),
+  };
+}
+
+/**
+ * Mescla rascunhos do mesmo treino sem perder séries já concluídas em nenhum dos dispositivos.
+ */
+export function mergeWorkoutDrafts(
+  local: WorkoutDraft | null,
+  remote: WorkoutDraft | null
+): WorkoutDraft | null {
+  if (!local) return remote;
+  if (!remote) return local;
+
+  const localTs = local.updatedAt || 0;
+  const remoteTs = remote.updatedAt || 0;
+
+  if (local.templateId !== remote.templateId) {
+    return localTs >= remoteTs ? local : remote;
+  }
+
+  const preferRemote = remoteTs > localTs;
+  const allSlotIds = new Set([
+    ...Object.keys(local.logsBySlot || {}),
+    ...Object.keys(remote.logsBySlot || {}),
+  ]);
+
+  const mergedLogs: WorkoutDraft['logsBySlot'] = {};
+  for (const slotId of allSlotIds) {
+    const lSlot = local.logsBySlot?.[slotId];
+    const rSlot = remote.logsBySlot?.[slotId];
+    if (!lSlot && rSlot) {
+      mergedLogs[slotId] = rSlot;
+      continue;
+    }
+    if (lSlot && !rSlot) {
+      mergedLogs[slotId] = lSlot;
+      continue;
+    }
+    if (!lSlot || !rSlot) continue;
+
+    const len = Math.max(lSlot.sets.length, rSlot.sets.length);
+    const mergedSets = Array.from({ length: len }, (_, i) => {
+      const ls = lSlot.sets[i];
+      const rs = rSlot.sets[i];
+      if (!ls) return rs;
+      if (!rs) return ls;
+      if (ls.completed && !rs.completed) return ls;
+      if (rs.completed && !ls.completed) return rs;
+      return preferRemote ? rs : ls;
+    });
+
+    mergedLogs[slotId] = {
+      sets: mergedSets,
+      easyFinish: Boolean(lSlot.easyFinish || rSlot.easyFinish),
+    };
+  }
+
+  return {
+    templateId: local.templateId,
+    logsBySlot: mergedLogs,
+    notes: (preferRemote ? remote.notes : local.notes) || local.notes || remote.notes || '',
+    elapsedSec: Math.max(local.elapsedSec || 0, remote.elapsedSec || 0),
     updatedAt: Math.max(localTs, remoteTs),
   };
 }

@@ -517,6 +517,36 @@ export function WorkoutPlayerView({
     }
   });
   const [unilateralSlots, setUnilateralSlots] = useState<Record<string, boolean>>({});
+  const prevAllDoneRef = useRef<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const prevMap = prevAllDoneRef.current;
+    const newlyCompleted: string[] = [];
+    const nextMap: Record<string, boolean> = {};
+
+    for (const [slotId, slotData] of Object.entries(logsBySlot)) {
+      const done = slotData.sets.length > 0 && slotData.sets.every((s) => s.completed);
+      nextMap[slotId] = done;
+      if (done && prevMap[slotId] === false) {
+        newlyCompleted.push(slotId);
+      }
+    }
+    prevAllDoneRef.current = nextMap;
+
+    if (newlyCompleted.length > 0) {
+      setExpandedCompleted((prev) => {
+        let changed = false;
+        const copy = { ...prev };
+        for (const id of newlyCompleted) {
+          if (copy[id]) {
+            delete copy[id];
+            changed = true;
+          }
+        }
+        return changed ? copy : prev;
+      });
+    }
+  }, [logsBySlot]);
 
   useEffect(() => {
     if (!wakeLockEnabled || !isWakeLockSupported()) return;
@@ -547,25 +577,45 @@ export function WorkoutPlayerView({
   useEffect(() => {
     if (!activeTemplate || remoteRevision === 0) return;
     suppressDraftEmitRef.current = true;
-    const base = buildInitialLogs(activeTemplate, state);
     if (draft && draft.templateId === activeTemplate.id) {
-      for (const key of Object.keys(base)) {
-        const saved = draft.logsBySlot[key];
-        if (saved && Array.isArray(saved.sets) && saved.sets.length === base[key].sets.length) {
-          base[key] = saved;
+      setLogsBySlot((prev) => {
+        const base = buildInitialLogs(activeTemplate, state);
+        for (const key of Object.keys(base)) {
+          const saved = draft.logsBySlot[key];
+          const cur = prev[key];
+          if (saved && Array.isArray(saved.sets) && saved.sets.length === base[key].sets.length) {
+            base[key] = {
+              easyFinish: Boolean(saved.easyFinish || cur?.easyFinish),
+              sets: saved.sets.map((s, i) => {
+                const localSet = cur?.sets?.[i];
+                if (localSet?.completed && !s.completed) return localSet;
+                return s;
+              }),
+            };
+          } else if (cur && cur.sets.length === base[key].sets.length) {
+            base[key] = cur;
+          }
         }
-      }
-      setLogsBySlot(base);
-      setNotes(draft.notes || '');
-      elapsedRef.current = draft.elapsedSec || 0;
-      setDraftElapsedSec(draft.elapsedSec || 0);
-    } else {
-      setLogsBySlot(base);
-      setNotes('');
-      setExpandedCompleted({});
-      elapsedRef.current = 0;
-      setDraftElapsedSec(0);
-      setClockResetKey((k) => k + 1);
+        return base;
+      });
+      setNotes((prev) => draft.notes || prev);
+      const nextElapsed = Math.max(elapsedRef.current || 0, draft.elapsedSec || 0);
+      elapsedRef.current = nextElapsed;
+      setDraftElapsedSec(nextElapsed);
+    } else if (!draft) {
+      // Não apaga um treino já em andamento na tela caso apenas o histórico remoto tenha atualizado
+      setLogsBySlot((prev) => {
+        const hasAnyDone = Object.values(prev).some((slot) =>
+          slot.sets.some((s) => s.completed)
+        );
+        if (hasAnyDone) return prev;
+        setNotes('');
+        setExpandedCompleted({});
+        elapsedRef.current = 0;
+        setDraftElapsedSec(0);
+        setClockResetKey((k) => k + 1);
+        return buildInitialLogs(activeTemplate, state);
+      });
     }
   }, [remoteRevision]);
 

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { getExerciseById } from './data/exercises';
-import { mergeAppStates } from './lib/backupSchema';
+import { mergeAppStates, mergeWorkoutDrafts } from './lib/backupSchema';
 import {
   clearCloudSyncConfig,
   consumePairingFromHash,
@@ -93,12 +93,16 @@ export function App() {
     hydrateAppStateFromIdb(stateRef.current).then(({ state: idbState, draft: idbDraft }) => {
       if (!active) return;
       if (idbState) {
-        stateRef.current = idbState;
-        setState(idbState);
+        const mergedState = mergeAppStates(stateRef.current, idbState);
+        stateRef.current = mergedState;
+        setState(mergedState);
       }
       if (idbDraft) {
-        draftRef.current = idbDraft;
-        setDraft(idbDraft);
+        const mergedDraft = mergeWorkoutDrafts(draftRef.current, idbDraft);
+        if (mergedDraft) {
+          draftRef.current = mergedDraft;
+          setDraft(mergedDraft);
+        }
       }
       if (idbState || idbDraft) {
         setRemoteRevision((r) => r + 1);
@@ -118,7 +122,10 @@ export function App() {
     setState(nextState);
     saveAppState(nextState);
 
-    const nextDraft = payload.draft ? { ...payload.draft, updatedAt: cloudTs } : null;
+    const incomingDraft = payload.draft ? { ...payload.draft, updatedAt: cloudTs } : null;
+    const nextDraft = mergeHistory
+      ? mergeWorkoutDrafts(draftRef.current, incomingDraft)
+      : incomingDraft;
     draftRef.current = nextDraft;
     setDraft(nextDraft);
     if (nextDraft) saveWorkoutDraft(nextDraft);
@@ -271,8 +278,8 @@ export function App() {
               }
               return;
             }
-            if ((msg.data.updatedAt || 0) > localMaxTs) {
-              applyCloudPayload(msg.data);
+            if ((msg.data.updatedAt || 0) > localMaxTs && pushTimerRef.current === null) {
+              applyCloudPayload(msg.data, true);
             } else if (localMaxTs > (msg.data.updatedAt || 0)) {
               sendOverWsOrHttp(syncConfig, stateRef.current, draftRef.current, false);
             }

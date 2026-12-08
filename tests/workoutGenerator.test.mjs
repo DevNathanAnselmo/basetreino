@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EXERCISES, getExerciseById } from '../src/data/exercises.ts';
 import { EXERCISE_SPECS_3D } from '../src/data/exerciseSpecs3D.ts';
 import { EXERCISE_VIDEOS } from '../src/data/exerciseVideos.ts';
-import { mergeAppStates, parseAndValidateAppState } from '../src/lib/backupSchema.ts';
+import { mergeAppStates, mergeWorkoutDrafts, parseAndValidateAppState } from '../src/lib/backupSchema.ts';
 import { computeMuscleRecovery } from '../src/lib/recovery.ts';
 import {
   calculatePlatesPerSide,
@@ -192,4 +192,40 @@ test('backupSchema validates JSON strictly and mergeAppStates preserves sessions
   );
   assert.equal(merged.history.length, 2);
   assert.equal(merged.history[0].id, 'sess-phone');
+
+  const mergedDraft = mergeWorkoutDrafts(
+    {
+      templateId: 'treino-a',
+      logsBySlot: {
+        'a-1-leg-press-unilateral': {
+          easyFinish: false,
+          sets: [
+            { setNumber: 1, weightKg: 30, reps: 10, completed: true },
+            { setNumber: 2, weightKg: 30, reps: 10, completed: true },
+            { setNumber: 3, weightKg: 30, reps: 10, completed: true },
+          ],
+        },
+      },
+      notes: '',
+      elapsedSec: 420,
+      updatedAt: 100,
+    },
+    {
+      templateId: 'treino-a',
+      logsBySlot: {
+        'a-1-leg-press-unilateral': {
+          easyFinish: false,
+          sets: [
+            { setNumber: 1, weightKg: 30, reps: 10, completed: true },
+            { setNumber: 2, weightKg: 30, reps: 10, completed: true },
+            { setNumber: 3, weightKg: 30, reps: 10, completed: false },
+          ],
+        },
+      },
+      notes: '',
+      elapsedSec: 400,
+      updatedAt: 200,
+    }
+  );
+  assert.equal(mergedDraft?.logsBySlot['a-1-leg-press-unilateral'].sets[2].completed, true);
 });
