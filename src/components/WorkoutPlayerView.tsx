@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { EXERCISES, getExerciseById, MUSCLE_GROUP_LABELS } from '../data/exercises';
 import { analyzeMachinePhoto, loadCloudSyncConfig } from '../lib/cloudSync';
-import { checkUnilateralAsymmetry, estimate1RM } from '../lib/strengthMetrics';
 import { isWakeLockSupported, releaseWakeLock, requestWakeLock } from '../lib/wakeLock';
 import { getSuggestedNextLoad } from '../lib/workoutGenerator';
 import type {
@@ -16,11 +15,9 @@ import type {
 import { ExerciseGuideModal } from './ExerciseGuideModal';
 import { ExerciseMediaPanel } from './ExerciseMediaPanel';
 import {
-  AlertTriangle,
   BookOpen,
   Camera,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Dumbbell,
@@ -31,7 +28,6 @@ import {
   RotateCcw,
   SkipForward,
   Smartphone,
-  TrendingUp,
   Trophy,
   Volume2,
   VolumeX,
@@ -516,7 +512,6 @@ export function WorkoutPlayerView({
       return true;
     }
   });
-  const [unilateralSlots, setUnilateralSlots] = useState<Record<string, boolean>>({});
   const prevAllDoneRef = useRef<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -708,29 +703,6 @@ export function WorkoutPlayerView({
     }
   };
 
-  const toggleEasyFinish = (slotId: string, easyFinish: boolean) => {
-    setLogsBySlot((prev) => {
-      const current = prev[slotId];
-      if (!current) return prev;
-      return { ...prev, [slotId]: { ...current, easyFinish } };
-    });
-  };
-
-  const setSlotRir = (slotId: string, rir: 0 | 1 | 2 | 3 | 4) => {
-    setLogsBySlot((prev) => {
-      const current = prev[slotId];
-      if (!current) return prev;
-      return {
-        ...prev,
-        [slotId]: {
-          ...current,
-          easyFinish: rir >= 3 ? true : rir <= 1 ? false : current.easyFinish,
-          sets: current.sets.map((s) => ({ ...s, rir })),
-        },
-      };
-    });
-  };
-
   const handleFinishWorkout = () => {
     const loggedExercises: LoggedExercise[] = activeTemplate.exercises.map((slot) => {
       const ex = getExerciseById(slot.exerciseId);
@@ -837,15 +809,10 @@ export function WorkoutPlayerView({
         />
       </div>
       {/* Header + Segmented Split Picker */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-            Modo Academia
-          </h1>
-          <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-400">
-            Ao ajustar carga ou reps em uma série, as séries restantes acompanham automaticamente.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+          Modo Academia
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -1093,7 +1060,6 @@ export function WorkoutPlayerView({
           if (!ex) return null;
           const slotData = logsBySlot[slot.slotId];
           const sets = slotData?.sets || [];
-          const sug = getSuggestedNextLoad(slot.exerciseId, state.history);
           const lastSummary = getLastExerciseSummary(slot.exerciseId, state.history);
           const nextSetIdx = sets.findIndex((s) => !s.completed);
           const allDone = sets.length > 0 && sets.every((s) => s.completed);
@@ -1124,7 +1090,6 @@ export function WorkoutPlayerView({
                     </div>
                     <div className="font-mono-num text-xs text-emerald-800 dark:text-emerald-300">
                       {doneCount}×{repsText} · {maxWeight} kg
-                      {slotData?.easyFinish ? ' · folga' : ''}
                     </div>
                   </div>
                 </div>
@@ -1182,11 +1147,6 @@ export function WorkoutPlayerView({
                         {lastSummary}
                       </p>
                     )}
-                    {slot.whyHere && (
-                      <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-                        {slot.whyHere}
-                      </p>
-                    )}
                   </div>
                 </div>
 
@@ -1214,25 +1174,6 @@ export function WorkoutPlayerView({
                     <BookOpen className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     Execução / Trocar
                   </button>
-                  {ex.unilateral && (
-                    <button
-                      type="button"
-                      aria-pressed={Boolean(unilateralSlots[slot.slotId])}
-                      onClick={() =>
-                        setUnilateralSlots((prev) => ({
-                          ...prev,
-                          [slot.slotId]: !prev[slot.slotId],
-                        }))
-                      }
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ${
-                        unilateralSlots[slot.slotId]
-                          ? 'border-emerald-500/70 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                          : 'border-zinc-200/90 bg-zinc-50/80 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300 dark:hover:bg-zinc-800'
-                      }`}
-                    >
-                      Lado E / D
-                    </button>
-                  )}
                   {allDone && (
                     <button
                       type="button"
@@ -1255,13 +1196,6 @@ export function WorkoutPlayerView({
                     exerciseName={ex.name}
                     compact
                   />
-                </div>
-              )}
-
-              {sug.suggestIncrease && (
-                <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-1 text-xs font-medium text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300">
-                  <TrendingUp className="h-3.5 w-3.5" />
-                  Última concluída fácil ({sug.lastWeightKg} kg) — tente {sug.suggestedWeightKg} kg hoje
                 </div>
               )}
 
@@ -1427,54 +1361,6 @@ export function WorkoutPlayerView({
                         <Check className="h-4 w-4" />
                       </button>
                     </div>
-                    {ex.unilateral && unilateralSlots[slot.slotId] && (
-                      <div className="col-span-12 mt-1 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200/70 bg-zinc-50/70 px-2.5 py-1.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-950/50">
-                        <span className="font-medium text-zinc-500 dark:text-zinc-400">
-                          Lado E (vs Dir):
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <label className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300">
-                            <span>Carga</span>
-                            <input
-                              type="number"
-                              step="0.5"
-                              min="0"
-                              value={s.leftWeightKg ?? s.weightKg}
-                              onChange={(e) =>
-                                updateSet(
-                                  slot.slotId,
-                                  idx,
-                                  { leftWeightKg: Math.max(0, Number(e.target.value) || 0) },
-                                  slot.restSec,
-                                  ex.name
-                                )
-                              }
-                              className="font-mono-num w-14 rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-center text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                            />
-                            <span>kg</span>
-                          </label>
-                          <label className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300">
-                            <span>Reps</span>
-                            <input
-                              type="number"
-                              min="0"
-                              max="120"
-                              value={s.leftReps ?? s.reps}
-                              onChange={(e) =>
-                                updateSet(
-                                  slot.slotId,
-                                  idx,
-                                  { leftReps: Math.max(0, Number(e.target.value) || 0) },
-                                  slot.restSec,
-                                  ex.name
-                                )
-                              }
-                              className="font-mono-num w-12 rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-center text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>
@@ -1501,104 +1387,21 @@ export function WorkoutPlayerView({
                   Concluir Série {sets[nextSetIdx].setNumber} · {sets[nextSetIdx].weightKg} kg × {sets[nextSetIdx].reps}
                 </button>
               )}
-
-              {ex.unilateral && (() => {
-                const asym = checkUnilateralAsymmetry(sets);
-                if (!asym.hasAsymmetry || !asym.message) return null;
-                return (
-                  <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{asym.message}</span>
-                  </div>
-                );
-              })()}
-
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(slotData?.easyFinish)}
-                      onChange={(e) => toggleEasyFinish(slot.slotId, e.target.checked)}
-                      className="h-3.5 w-3.5 rounded border-zinc-300 accent-emerald-600"
-                    />
-                    Terminei com folga (subir +2,5 kg)
-                  </label>
-                  <div className="flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    <span>Esforço (RIR):</span>
-                    {([3, 2, 1, 0] as const).map((val) => {
-                      const activeRir = sets.find((s) => s.rir !== undefined)?.rir === val;
-                      return (
-                        <button
-                          key={val}
-                          type="button"
-                          onClick={() => setSlotRir(slot.slotId, val)}
-                          className={`font-mono-num rounded border px-1.5 py-0.5 text-[11px] transition-colors duration-150 ${
-                            activeRir
-                              ? 'border-emerald-600 bg-emerald-600 text-white'
-                              : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
-                          }`}
-                        >
-                          {val === 3 ? '3+' : val}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {(() => {
-                    const bestSet = sets.reduce<{ w: number; r: number } | null>((acc, s) => {
-                      if (s.weightKg <= 0 || s.reps <= 0) return acc;
-                      const est = estimate1RM(s.weightKg, s.reps);
-                      if (!acc || est > estimate1RM(acc.w, acc.r)) return { w: s.weightKg, r: s.reps };
-                      return acc;
-                    }, null);
-                    const est1rm = bestSet ? estimate1RM(bestSet.w, bestSet.r) : 0;
-                    return est1rm > 0 ? (
-                      <span className="font-mono-num text-[11px] text-zinc-500 dark:text-zinc-400">
-                        1RM est. ~{est1rm} kg
-                      </span>
-                    ) : null;
-                  })()}
-                  {allDone && (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Concluído
-                    </span>
-                  )}
-                </div>
-              </div>
             </article>
           );
         })}
       </div>
 
       {/* Finish Workout Footer */}
-      <div className="space-y-3 rounded-2xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/90 dark:bg-zinc-900/75">
-        <div>
-          <label
-            htmlFor="workout-notes"
-            className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-          >
-            Observações do treino (opcional)
-          </label>
-          <input
-            id="workout-notes"
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Ex.: joelho 0/10, abdutora leve e controlada"
-            className="mt-1.5 w-full rounded-xl border border-zinc-200/90 bg-zinc-50/70 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-emerald-500 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-          />
-        </div>
+      <div>
         <button
           type="button"
           disabled={progress.done === 0}
           onClick={handleFinishWorkout}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition-colors duration-150 hover:bg-emerald-800 disabled:opacity-45 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-emerald-800 disabled:opacity-45 dark:bg-emerald-600 dark:hover:bg-emerald-500"
         >
           <Dumbbell className="h-4 w-4" />
-          Finalizar e salvar treino ({progress.done}/{progress.total} séries)
+          Finalizar treino ({progress.done}/{progress.total} séries)
         </button>
       </div>
 
