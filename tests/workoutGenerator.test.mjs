@@ -51,7 +51,7 @@ test('generateWorkoutPlan builds Full Body A/B/C 3x, 2x, 4x splits and adapts fo
   assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'panturrilha-pe'));
   assert.ok(threeDays[0].exercises.some((s) => s.exerciseId === 'cadeira-abdutora'));
   assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'cadeira-flexora-unilateral'));
-  assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'abdominal-maquina'));
+  assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'prancha-isometrica'));
   assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'cadeira-flexora-unilateral'));
   assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'remada-baixa'));
   assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'supino-maquina'));
@@ -198,6 +198,38 @@ test('backupSchema validates JSON strictly and mergeAppStates preserves sessions
     }
   );
   assert.equal(merged.history.length, 2);
+
+  const legacyTemplates = baseTemplates.map((t) =>
+    t.id !== 'treino-b'
+      ? t
+      : {
+          ...t,
+          exercises: t.exercises.map((slot) =>
+            slot.slotId === 'b-7-prancha-isometrica'
+              ? { ...slot, slotId: 'b-7-abdominal-maquina', exerciseId: 'abdominal-maquina' }
+              : slot
+          ),
+        }
+  );
+  const migratedMerge = mergeAppStates(
+    {
+      preferences: { daysPerWeek: 3, sessionMinutes: 45, goal: 'running_support', kneeProtection: true, equipmentAccess: 'full_gym' },
+      templates: legacyTemplates,
+      history: [],
+      activeTemplateId: 'treino-b',
+      updatedAt: 500,
+    },
+    {
+      preferences: { daysPerWeek: 3, sessionMinutes: 45, goal: 'running_support', kneeProtection: true, equipmentAccess: 'full_gym' },
+      templates: legacyTemplates,
+      history: [],
+      activeTemplateId: 'treino-b',
+      updatedAt: 400,
+    }
+  );
+  const mergedB = migratedMerge.templates.find((t) => t.id === 'treino-b');
+  assert.ok(mergedB?.exercises.some((s) => s.exerciseId === 'prancha-isometrica'));
+  assert.ok(!mergedB?.exercises.some((s) => s.exerciseId === 'abdominal-maquina'));
   assert.equal(merged.history[0].id, 'sess-phone');
   assert.equal(merged.lastWeights?.['supino-maquina']?.weightKg, 42.5);
   assert.equal(merged.lastWeights?.['cadeira-abdutora']?.weightKg, 35);

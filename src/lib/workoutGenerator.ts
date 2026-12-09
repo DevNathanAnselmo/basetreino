@@ -82,7 +82,7 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
       makeSlot('b', 4, pick('remada-baixa'), 'Puxada horizontal para escápulas e postura ereta.', setsOverride),
       makeSlot('b', 5, pick('supino-inclinado-halteres'), 'Peitoral superior discreto no banco inclinado.', setsOverride),
       makeSlot('b', 6, pick('elevacao-lateral'), 'Fortalece ombro lateral com carga leve e simetria.', setsOverride),
-      ...(!compact ? [makeSlot('b', 7, pick('abdominal-maquina'), 'Core na máquina, discreto e sem ir para o chão.')] : []),
+      ...(!compact ? [makeSlot('b', 7, pick('prancha-isometrica'), 'Core estável sem forçar pescoço ou lombar.')] : []),
     ],
   };
 
@@ -133,6 +133,29 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
   }
 
   return [treinoA, treinoB, treinoC];
+}
+
+/**
+ * Atualiza automaticamente slots legados de planos padrão salvos no aparelho/nuvem
+ * sem sobrescrever outras personalizações manuais do usuário.
+ */
+export function migrateLegacyTemplates(templates: WorkoutTemplate[]): WorkoutTemplate[] {
+  let changed = false;
+  const next = templates.map((tpl) => {
+    if (tpl.id !== 'treino-b') return tpl;
+    let slotChanged = false;
+    const exercises = tpl.exercises.map((slot) => {
+      if (slot.slotId === 'b-7-abdominal-maquina') {
+        slotChanged = true;
+        return makeSlot('b', 7, 'prancha-isometrica', 'Core estável sem forçar pescoço ou lombar.');
+      }
+      return slot;
+    });
+    if (!slotChanged) return tpl;
+    changed = true;
+    return { ...tpl, exercises };
+  });
+  return changed ? next : templates;
 }
 
 export function getSuggestedNextLoad(

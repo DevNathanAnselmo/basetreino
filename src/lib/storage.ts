@@ -1,5 +1,5 @@
 import { openDB } from 'idb';
-import { generateWorkoutPlan } from './workoutGenerator';
+import { generateWorkoutPlan, migrateLegacyTemplates } from './workoutGenerator';
 import type { AppState, GeneratorPreferences, WorkoutDraft } from '../types';
 
 export type { WorkoutDraft };
@@ -80,10 +80,11 @@ function normalizeParsedState(parsed: Partial<AppState> | null | undefined): App
     ...DEFAULT_PREFERENCES,
     ...(parsed.preferences || {}),
   };
-  const templates =
+  const templates = migrateLegacyTemplates(
     Array.isArray(parsed.templates) && parsed.templates.length > 0
       ? parsed.templates
-      : generateWorkoutPlan(prefs);
+      : generateWorkoutPlan(prefs)
+  );
   const history = Array.isArray(parsed.history) ? parsed.history : [];
   const activeTemplateId =
     typeof parsed.activeTemplateId === 'string' &&

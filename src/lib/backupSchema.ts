@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { migrateLegacyTemplates } from './workoutGenerator.ts';
 import type { AppState, CompletedWorkoutSession, WorkoutDraft } from '../types.ts';
 
 const LoggedSetSchema = z.object({
@@ -91,13 +92,14 @@ export function parseAndValidateAppState(rawText: string): AppState {
   }
 
   const data = result.data;
-  const activeId = data.templates.some((t) => t.id === data.activeTemplateId)
+  const templates = migrateLegacyTemplates(data.templates);
+  const activeId = templates.some((t) => t.id === data.activeTemplateId)
     ? data.activeTemplateId
-    : data.templates[0].id;
+    : templates[0].id;
 
   return {
     preferences: data.preferences,
-    templates: data.templates,
+    templates,
     history: data.history,
     activeTemplateId: activeId,
     ...(data.lastWeights ? { lastWeights: data.lastWeights } : {}),
@@ -150,13 +152,14 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
     }
   }
 
-  const activeId = base.templates.some((t) => t.id === base.activeTemplateId)
+  const templates = migrateLegacyTemplates(base.templates);
+  const activeId = templates.some((t) => t.id === base.activeTemplateId)
     ? base.activeTemplateId
-    : base.templates[0]?.id || 'treino-a';
+    : templates[0]?.id || 'treino-a';
 
   return {
     preferences: base.preferences,
-    templates: base.templates,
+    templates,
     history: mergedHistory,
     activeTemplateId: activeId,
     ...(Object.keys(mergedLastWeights).length > 0 ? { lastWeights: mergedLastWeights } : {}),
