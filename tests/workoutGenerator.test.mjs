@@ -180,6 +180,10 @@ test('backupSchema validates JSON strictly and mergeAppStates preserves sessions
       templates: baseTemplates,
       history: [s1],
       activeTemplateId: 'treino-a',
+      lastWeights: {
+        'supino-maquina': { weightKg: 42.5, reps: 10, updatedAt: 300 },
+        'cadeira-abdutora': { weightKg: 25, reps: 15, updatedAt: 100 },
+      },
       updatedAt: 100,
     },
     {
@@ -187,11 +191,16 @@ test('backupSchema validates JSON strictly and mergeAppStates preserves sessions
       templates: baseTemplates,
       history: [s2],
       activeTemplateId: 'treino-b',
+      lastWeights: {
+        'cadeira-abdutora': { weightKg: 35, reps: 15, updatedAt: 250 },
+      },
       updatedAt: 200,
     }
   );
   assert.equal(merged.history.length, 2);
   assert.equal(merged.history[0].id, 'sess-phone');
+  assert.equal(merged.lastWeights?.['supino-maquina']?.weightKg, 42.5);
+  assert.equal(merged.lastWeights?.['cadeira-abdutora']?.weightKg, 35);
 
   const mergedDraft = mergeWorkoutDrafts(
     {

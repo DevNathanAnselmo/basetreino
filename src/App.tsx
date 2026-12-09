@@ -446,6 +446,25 @@ export function App() {
     setSyncStatus({ state: 'idle' });
   };
 
+  const handleSaveExerciseLoad = useCallback(
+    (exerciseId: string, weightKg: number, reps: number) => {
+      const now = Date.now();
+      const nextState: AppState = {
+        ...stateRef.current,
+        lastWeights: {
+          ...(stateRef.current.lastWeights || {}),
+          [exerciseId]: { weightKg, reps, updatedAt: now },
+        },
+        updatedAt: now,
+      };
+      stateRef.current = nextState;
+      setState(nextState);
+      saveAppState(nextState);
+      scheduleCloudPush(nextState, draftRef.current);
+    },
+    [syncConfig, sendOverWsOrHttp]
+  );
+
   const handleSelectTemplate = (templateId: string) => {
     updateState({ ...state, activeTemplateId: templateId });
   };
@@ -476,11 +495,26 @@ export function App() {
     const nextTemplate =
       templates.length > 0 ? templates[(curIdx + 1) % templates.length] : undefined;
 
+    const now = Date.now();
+    const nextLastWeights = { ...(stateRef.current.lastWeights || {}) };
+    for (const loggedEx of session.exercises) {
+      const done = loggedEx.sets.filter((s) => s.completed);
+      if (done.length === 0) continue;
+      const lastDone = done[done.length - 1];
+      const maxWeight = Math.max(...done.map((s) => s.weightKg));
+      nextLastWeights[loggedEx.exerciseId] = {
+        weightKg: maxWeight,
+        reps: lastDone.reps,
+        updatedAt: now,
+      };
+    }
+
     updateState(
       {
-        ...state,
-        activeTemplateId: nextTemplate ? nextTemplate.id : state.activeTemplateId,
-        history: [session, ...state.history].slice(0, 100),
+        ...stateRef.current,
+        activeTemplateId: nextTemplate ? nextTemplate.id : stateRef.current.activeTemplateId,
+        lastWeights: nextLastWeights,
+        history: [session, ...stateRef.current.history].slice(0, 100),
       },
       null
     );
@@ -630,6 +664,7 @@ export function App() {
             remoteRevision={remoteRevision}
             onDraftChange={handleDraftChange}
             onClearDraft={handleClearDraft}
+            onRememberLoad={handleSaveExerciseLoad}
             onSelectTemplate={handleSelectTemplate}
             onSwapSlotExercise={handleSwapSlotExercise}
             onCompleteWorkout={handleCompleteWorkout}

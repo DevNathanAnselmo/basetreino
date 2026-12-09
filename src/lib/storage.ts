@@ -91,11 +91,17 @@ function normalizeParsedState(parsed: Partial<AppState> | null | undefined): App
       ? parsed.activeTemplateId
       : templates[0]?.id || 'treino-a';
 
+  const lastWeights =
+    parsed.lastWeights && typeof parsed.lastWeights === 'object'
+      ? parsed.lastWeights
+      : undefined;
+
   return {
     preferences: prefs,
     templates,
     history,
     activeTemplateId,
+    ...(lastWeights ? { lastWeights } : {}),
     updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
   };
 }

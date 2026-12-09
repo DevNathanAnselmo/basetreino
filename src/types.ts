@@ -98,10 +98,17 @@ export interface WorkoutDraft {
   updatedAt?: number;
 }
 
+export interface RememberedLoad {
+  weightKg: number;
+  reps?: number;
+  updatedAt?: number;
+}
+
 export interface AppState {
   preferences: GeneratorPreferences;
   templates: WorkoutTemplate[];
   history: CompletedWorkoutSession[];
   activeTemplateId: string;
+  lastWeights?: Record<string, RememberedLoad>;
   updatedAt?: number;
 }

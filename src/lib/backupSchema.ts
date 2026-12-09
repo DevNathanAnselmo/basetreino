@@ -57,11 +57,18 @@ const PreferencesSchema = z.object({
   equipmentAccess: z.enum(['full_gym', 'dumbbells_only']).default('full_gym'),
 });
 
+const RememberedLoadSchema = z.object({
+  weightKg: z.number().min(0).max(1500),
+  reps: z.number().int().min(1).max(500).optional(),
+  updatedAt: z.number().optional(),
+});
+
 export const AppStateSchema = z.object({
   preferences: PreferencesSchema,
   templates: z.array(TemplateSchema).min(1),
   history: z.array(CompletedSessionSchema).default([]),
   activeTemplateId: z.string().min(1),
+  lastWeights: z.record(z.string(), RememberedLoadSchema).optional(),
   updatedAt: z.number().optional(),
 });
 
@@ -93,6 +100,7 @@ export function parseAndValidateAppState(rawText: string): AppState {
     templates: data.templates,
     history: data.history,
     activeTemplateId: activeId,
+    ...(data.lastWeights ? { lastWeights: data.lastWeights } : {}),
     updatedAt: data.updatedAt ?? Date.now(),
   };
 }
@@ -132,6 +140,16 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
     (b.completedAt || b.dateIso).localeCompare(a.completedAt || a.dateIso)
   );
 
+  const mergedLastWeights: AppState['lastWeights'] = {
+    ...(local.lastWeights || {}),
+  };
+  for (const [exId, rw] of Object.entries(remote.lastWeights || {})) {
+    const lw = mergedLastWeights[exId];
+    if (!lw || (rw.updatedAt || remoteTs) >= (lw.updatedAt || localTs)) {
+      mergedLastWeights[exId] = rw;
+    }
+  }
+
   const activeId = base.templates.some((t) => t.id === base.activeTemplateId)
     ? base.activeTemplateId
     : base.templates[0]?.id || 'treino-a';
@@ -141,6 +159,7 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
     templates: base.templates,
     history: mergedHistory,
     activeTemplateId: activeId,
+    ...(Object.keys(mergedLastWeights).length > 0 ? { lastWeights: mergedLastWeights } : {}),
     updatedAt: Math.max(localTs, remoteTs),
   };
 }

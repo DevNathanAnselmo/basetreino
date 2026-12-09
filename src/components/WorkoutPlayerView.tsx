@@ -40,9 +40,76 @@ interface WorkoutPlayerViewProps {
   remoteRevision: number;
   onDraftChange: (draft: WorkoutDraft) => void;
   onClearDraft: () => void;
+  onRememberLoad: (exerciseId: string, weightKg: number, reps: number) => void;
   onSelectTemplate: (templateId: string) => void;
   onSwapSlotExercise: (templateId: string, slotId: string, newExerciseId: string) => void;
   onCompleteWorkout: (session: CompletedWorkoutSession) => void;
+}
+
+function SetNumberInput({
+  id,
+  value,
+  decimal = false,
+  min,
+  max,
+  onCommit,
+}: {
+  id: string;
+  value: number;
+  decimal?: boolean;
+  min: number;
+  max: number;
+  onCommit: (next: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setText(String(value));
+    }
+  }, [value]);
+
+  const parseValue = (raw: string): number | null => {
+    const normalized = raw.replace(',', '.').trim();
+    if (normalized === '' || normalized === '.' || normalized === '-') return null;
+    const n = Number(normalized);
+    if (!Number.isFinite(n)) return null;
+    const clamped = Math.min(max, Math.max(min, n));
+    return decimal ? Math.round(clamped * 10) / 10 : Math.round(clamped);
+  };
+
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode={decimal ? 'decimal' : 'numeric'}
+      value={text}
+      onFocus={(e) => {
+        focusedRef.current = true;
+        e.target.select();
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setText(raw);
+        const parsed = parseValue(raw);
+        if (parsed !== null && !raw.endsWith('.') && !raw.endsWith(',')) {
+          onCommit(parsed);
+        }
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        const parsed = parseValue(text);
+        if (parsed === null) {
+          setText(String(value));
+        } else {
+          setText(String(parsed));
+          onCommit(parsed);
+        }
+      }}
+      className="font-mono-num min-w-0 w-full bg-transparent text-center text-sm font-medium text-zinc-900 outline-none dark:text-zinc-100"
+    />
+  );
 }
 
 function playBeep() {
@@ -168,9 +235,10 @@ function buildInitialLogs(
   const map: Record<string, { sets: LoggedSet[]; easyFinish: boolean }> = {};
   for (const slot of template.exercises) {
     const ex = getExerciseById(slot.exerciseId);
+    const remembered = state.lastWeights?.[slot.exerciseId];
     const sug = getSuggestedNextLoad(slot.exerciseId, state.history);
-    const initialWeight = sug.suggestedWeightKg ?? ex?.defaultLoadKg ?? 0;
-    const initialReps = sug.lastReps ?? slot.repMin;
+    const initialWeight = remembered?.weightKg ?? sug.suggestedWeightKg ?? ex?.defaultLoadKg ?? 0;
+    const initialReps = remembered?.reps ?? sug.lastReps ?? slot.repMin;
     map[slot.slotId] = {
       easyFinish: false,
       sets: Array.from({ length: slot.sets }, (_, i) => ({
@@ -458,6 +526,7 @@ export function WorkoutPlayerView({
   remoteRevision,
   onDraftChange,
   onClearDraft,
+  onRememberLoad,
   onSelectTemplate,
   onSwapSlotExercise,
   onCompleteWorkout,
@@ -469,6 +538,7 @@ export function WorkoutPlayerView({
     activeTemplate && draft && draft.templateId === activeTemplate.id ? draft : null;
 
   const suppressDraftEmitRef = useRef(false);
+  const hasDraftEditsRef = useRef(Boolean(initialDraft));
 
   const [logsBySlot, setLogsBySlot] = useState<
     Record<string, { sets: LoggedSet[]; easyFinish: boolean }>
@@ -634,6 +704,7 @@ export function WorkoutPlayerView({
       return;
     }
     const hasProgress =
+      hasDraftEditsRef.current ||
       draftElapsedSec > 0 ||
       notes.trim().length > 0 ||
       Object.values(logsBySlot).some((slot) => slot.easyFinish || slot.sets.some((s) => s.completed));
@@ -678,6 +749,12 @@ export function WorkoutPlayerView({
     restSec: number,
     exName: string
   ) => {
+    hasDraftEditsRef.current = true;
+    const slotMeta = activeTemplate.exercises.find((s) => s.slotId === slotId);
+    const curSet = logsBySlot[slotId]?.sets?.[setIdx];
+    const nextWeight = patch.weightKg ?? curSet?.weightKg;
+    const nextReps = patch.reps ?? curSet?.reps;
+
     setLogsBySlot((prev) => {
       const current = prev[slotId];
       if (!current) return prev;
@@ -698,6 +775,14 @@ export function WorkoutPlayerView({
         [slotId]: { ...current, sets: nextSets },
       };
     });
+    if (
+      slotMeta &&
+      nextWeight !== undefined &&
+      nextReps !== undefined &&
+      (patch.weightKg !== undefined || patch.reps !== undefined || patch.completed === true)
+    ) {
+      onRememberLoad(slotMeta.exerciseId, nextWeight, nextReps);
+    }
     if (patch.completed === true && restSec > 0) {
       setRestTrigger({ id: Date.now(), seconds: restSec, label: exName });
     }
@@ -769,9 +854,27 @@ export function WorkoutPlayerView({
         ? state.templates[(curIdx + 1) % state.templates.length]
         : undefined;
 
+    const nextLastWeights = { ...(state.lastWeights || {}) };
+    for (const loggedEx of loggedExercises) {
+      const done = loggedEx.sets.filter((s) => s.completed);
+      if (done.length === 0) continue;
+      const lastDone = done[done.length - 1];
+      nextLastWeights[loggedEx.exerciseId] = {
+        weightKg: Math.max(...done.map((s) => s.weightKg)),
+        reps: lastDone.reps,
+        updatedAt: Date.now(),
+      };
+    }
+    const nextStatePreview: AppState = {
+      ...state,
+      lastWeights: nextLastWeights,
+      history: [session, ...state.history],
+    };
+
     suppressDraftEmitRef.current = true;
+    hasDraftEditsRef.current = false;
     onCompleteWorkout(session);
-    setLogsBySlot(buildInitialLogs(nextTpl || activeTemplate, state));
+    setLogsBySlot(buildInitialLogs(nextTpl || activeTemplate, nextStatePreview));
     setExpandedCompleted({});
     setConfirmResetDraft(false);
     setNotes('');
@@ -921,6 +1024,7 @@ export function WorkoutPlayerView({
                 type="button"
                 onClick={() => {
                   suppressDraftEmitRef.current = true;
+                  hasDraftEditsRef.current = false;
                   onSelectTemplate(tpl.id);
                   onClearDraft();
                   setLogsBySlot(buildInitialLogs(tpl, state));
@@ -1010,6 +1114,7 @@ export function WorkoutPlayerView({
                     type="button"
                     onClick={() => {
                       suppressDraftEmitRef.current = true;
+                      hasDraftEditsRef.current = false;
                       onClearDraft();
                       setLogsBySlot(buildInitialLogs(activeTemplate, state));
                       setExpandedCompleted({});
@@ -1246,22 +1351,21 @@ export function WorkoutPlayerView({
                         >
                           <Minus className="h-3 w-3" />
                         </button>
-                        <input
+                        <SetNumberInput
                           id={`w-${slot.slotId}-${idx}`}
-                          type="number"
-                          step="0.5"
-                          min="0"
                           value={s.weightKg}
-                          onChange={(e) =>
+                          decimal
+                          min={0}
+                          max={1500}
+                          onCommit={(nextW) =>
                             updateSet(
                               slot.slotId,
                               idx,
-                              { weightKg: Math.max(0, Number(e.target.value) || 0) },
+                              { weightKg: nextW },
                               slot.restSec,
                               ex.name
                             )
                           }
-                          className="font-mono-num min-w-0 w-full bg-transparent text-center text-sm font-medium text-zinc-900 outline-none [appearance:textfield] dark:text-zinc-100 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
                         <span className="hidden shrink-0 pr-0.5 text-[10px] text-zinc-400 sm:inline">kg</span>
                         <button
@@ -1303,22 +1407,20 @@ export function WorkoutPlayerView({
                         >
                           <Minus className="h-3 w-3" />
                         </button>
-                        <input
+                        <SetNumberInput
                           id={`r-${slot.slotId}-${idx}`}
-                          type="number"
-                          min="1"
-                          max="120"
                           value={s.reps}
-                          onChange={(e) =>
+                          min={1}
+                          max={120}
+                          onCommit={(nextR) =>
                             updateSet(
                               slot.slotId,
                               idx,
-                              { reps: Math.max(1, Number(e.target.value) || 1) },
+                              { reps: nextR },
                               slot.restSec,
                               ex.name
                             )
                           }
-                          className="font-mono-num min-w-0 w-full bg-transparent text-center text-sm font-medium text-zinc-900 outline-none [appearance:textfield] dark:text-zinc-100 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
                         <button
                           type="button"
