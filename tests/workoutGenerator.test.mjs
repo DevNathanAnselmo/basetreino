@@ -17,7 +17,7 @@ import {
 } from '../src/lib/workoutGenerator.ts';
 
 test('exercise library has complete beginner cues, 3D anatomical specs, and valid substitutes', () => {
-  assert.equal(EXERCISES.length, 32);
+  assert.equal(EXERCISES.length, 33);
   let videoCount = 0;
   for (const ex of EXERCISES) {
     assert.ok(EXERCISE_SPECS_3D[ex.id], `${ex.id} missing 3D anatomical spec`);
@@ -57,7 +57,7 @@ test('generateWorkoutPlan builds Full Body A/B/C 3x, 2x, 4x splits and adapts fo
   assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'cadeira-flexora-unilateral'));
   assert.ok(threeDays[1].exercises.some((s) => s.exerciseId === 'prancha-isometrica'));
   assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'cadeira-flexora-unilateral'));
-  assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'remada-baixa'));
+  assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'puxada-triangulo'));
   assert.ok(threeDays[2].exercises.some((s) => s.exerciseId === 'supino-maquina'));
 
   const fourDaysDb = generateWorkoutPlan({
@@ -224,6 +224,16 @@ test('backupSchema validates JSON strictly and mergeAppStates preserves sessions
         ),
       };
     }
+    if (t.id === 'treino-c') {
+      return {
+        ...t,
+        exercises: t.exercises.map((slot) =>
+          slot.slotId === 'c-3-puxada-triangulo'
+            ? { ...slot, slotId: 'c-3-remada-baixa', exerciseId: 'remada-baixa' }
+            : slot
+        ),
+      };
+    }
     return t;
   });
   const migratedMerge = mergeAppStates(
@@ -248,6 +258,9 @@ test('backupSchema validates JSON strictly and mergeAppStates preserves sessions
   const mergedB = migratedMerge.templates.find((t) => t.id === 'treino-b');
   assert.ok(mergedB?.exercises.some((s) => s.exerciseId === 'prancha-isometrica'));
   assert.ok(!mergedB?.exercises.some((s) => s.exerciseId === 'abdominal-maquina'));
+  const mergedC = migratedMerge.templates.find((t) => t.id === 'treino-c');
+  assert.ok(mergedC?.exercises.some((s) => s.exerciseId === 'puxada-triangulo'));
+  assert.ok(!mergedC?.exercises.some((s) => s.exerciseId === 'remada-baixa'));
   assert.equal(merged.history[0].id, 'sess-phone');
   assert.equal(merged.lastWeights?.['supino-maquina']?.weightKg, 42.5);
   assert.equal(merged.lastWeights?.['cadeira-abdutora']?.weightKg, 35);

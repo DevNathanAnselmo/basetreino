@@ -930,6 +930,36 @@ export const EXERCISES: ExerciseInfo[] = [
     defaultRestSec: 60,
     defaultLoadKg: 0,
   },
+  {
+    id: 'puxada-triangulo',
+    name: 'Puxada na Polia Alta com Triângulo',
+    muscleGroup: 'costas',
+    primaryMuscles: ['costas'],
+    secondaryMuscles: ['bracos'],
+    equipment: 'polia',
+    equipmentLabel: 'Polia Alta + Triângulo',
+    kneeFriendly: true,
+    runnerBenefit: 'Pegada fechada e neutra confortável para ombros e punhos, variando a puxada aberta de segunda.',
+    setup: [
+      'Prenda o pegador triângulo na polia alta e trave bem a almofada sobre as coxas.',
+      'Segure o triângulo com as palmas voltadas uma para a outra.',
+    ],
+    steps: [
+      'Incline o tronco levemente para trás (~10°–15°) mantendo o peito aberto.',
+      'Puxe o triângulo até a parte alta do peito levando os cotovelos junto ao corpo para baixo.',
+      'Segure 1 segundo e volte devagar estendendo os braços com controle.',
+    ],
+    mistakes: [
+      'Arredondar os ombros para frente ou puxar dando tranco com a lombar.',
+    ],
+    breathing: 'Solte o ar puxando; puxe o ar na subida.',
+    substitutes: ['puxada-frontal', 'remada-baixa'],
+    defaultSets: 3,
+    defaultRepMin: 10,
+    defaultRepMax: 12,
+    defaultRestSec: 60,
+    defaultLoadKg: 25,
+  },
 ];
 
 export const EXERCISE_MAP: Record<string, ExerciseInfo> = Object.fromEntries(

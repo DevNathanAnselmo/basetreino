@@ -19,6 +19,7 @@ const POSTERIOR_EXERCISES = new Set([
   'cadeira-abdutora',
   'cadeira-flexora-unilateral',
   'puxada-frontal',
+  'puxada-triangulo',
   'stiff-halteres',
   'stiff-unilateral',
   'panturrilha-pe',

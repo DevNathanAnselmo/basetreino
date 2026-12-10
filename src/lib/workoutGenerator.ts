@@ -24,6 +24,7 @@ function adaptForDumbbellsOnly(exerciseId: string): string {
   const map: Record<string, string> = {
     'supino-maquina': 'supino-chao-halteres',
     'puxada-frontal': 'remada-serrote',
+    'puxada-triangulo': 'remada-serrote',
     'remada-baixa': 'remada-serrote',
     'cadeira-extensora': 'agachamento',
     'triceps-corda': 'supino-chao-halteres',
@@ -89,7 +90,7 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
   const treinoC: WorkoutTemplate = {
     id: 'treino-c',
     name: 'Treino C · Sexta (Pós-Futebol: Perna Unilateral & Braços)',
-    subtitle: 'Passada, Cadeira Flexora Unilateral, Remada Baixa, Supino Máquina, Tríceps e Bíceps.',
+    subtitle: 'Passada, Cadeira Flexora Unilateral, Puxada Triângulo, Supino Máquina, Tríceps e Bíceps.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
       makeSlot('c', 1, pick('passada-estatica'), 'Cada perna: comece pela mais fraca e iguale as reps na mais forte.', setsOverride),
@@ -99,7 +100,7 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
         repMax: 12,
         restSec: 60,
       }),
-      makeSlot('c', 3, pick('remada-baixa'), 'Puxada horizontal sentada na polia para postura e costas.', {
+      makeSlot('c', 3, pick('puxada-triangulo'), 'Puxada fechada na polia alta para variar da remada de quarta.', {
         sets: compact ? 2 : 3,
         repMin: 10,
         repMax: 12,
@@ -182,6 +183,39 @@ export function migrateLegacyTemplates(templates: WorkoutTemplate[]): WorkoutTem
       if (!slotChanged) return tpl;
       changed = true;
       return { ...tpl, exercises };
+    }
+
+    if (tpl.id === 'treino-c') {
+      let slotChanged = false;
+      const oldTreinoCSubtitle =
+        'Passada, Cadeira Flexora Unilateral, Remada Baixa, Supino Máquina, Tríceps e Bíceps.';
+      const newTreinoCSubtitle =
+        'Passada, Cadeira Flexora Unilateral, Puxada Triângulo, Supino Máquina, Tríceps e Bíceps.';
+      const exercises = tpl.exercises.map((slot) => {
+        if (slot.slotId === 'c-3-remada-baixa') {
+          slotChanged = true;
+          return makeSlot(
+            'c',
+            3,
+            'puxada-triangulo',
+            'Puxada fechada na polia alta para variar da remada de quarta.',
+            {
+              sets: slot.sets,
+              repMin: 10,
+              repMax: 12,
+              restSec: 60,
+            }
+          );
+        }
+        return slot;
+      });
+      if (!slotChanged) return tpl;
+      changed = true;
+      return {
+        ...tpl,
+        subtitle: tpl.subtitle === oldTreinoCSubtitle ? newTreinoCSubtitle : tpl.subtitle,
+        exercises,
+      };
     }
 
     return tpl;
