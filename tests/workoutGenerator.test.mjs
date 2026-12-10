@@ -10,7 +10,11 @@ import {
   checkUnilateralAsymmetry,
   estimate1RM,
 } from '../src/lib/strengthMetrics.ts';
-import { generateWorkoutPlan, getSuggestedNextLoad } from '../src/lib/workoutGenerator.ts';
+import {
+  generateWorkoutPlan,
+  getRecommendedTemplateIdForDate,
+  getSuggestedNextLoad,
+} from '../src/lib/workoutGenerator.ts';
 
 test('exercise library has complete beginner cues, 3D anatomical specs, and valid substitutes', () => {
   assert.equal(EXERCISES.length, 32);
@@ -269,4 +273,23 @@ test('backupSchema validates JSON strictly and mergeAppStates preserves sessions
     }
   );
   assert.equal(mergedDraft?.logsBySlot['a-1-leg-press-unilateral'].sets[2].completed, true);
+});
+
+test('getRecommendedTemplateIdForDate opens the matching workout for each weekday', () => {
+  const templates = generateWorkoutPlan({
+    daysPerWeek: 3,
+    sessionMinutes: 45,
+    goal: 'running_support',
+    kneeProtection: true,
+    equipmentAccess: 'full_gym',
+  });
+
+  // 2026-12-06 = Domingo, 07 = Segunda, 08 = Terça, 09 = Quarta, 10 = Quinta, 11 = Sexta, 12 = Sábado
+  assert.equal(getRecommendedTemplateIdForDate(templates, new Date(2026, 11, 6, 12)), 'treino-a');
+  assert.equal(getRecommendedTemplateIdForDate(templates, new Date(2026, 11, 7, 12)), 'treino-a');
+  assert.equal(getRecommendedTemplateIdForDate(templates, new Date(2026, 11, 8, 12)), 'treino-b');
+  assert.equal(getRecommendedTemplateIdForDate(templates, new Date(2026, 11, 9, 12)), 'treino-b');
+  assert.equal(getRecommendedTemplateIdForDate(templates, new Date(2026, 11, 10, 12)), 'treino-c');
+  assert.equal(getRecommendedTemplateIdForDate(templates, new Date(2026, 11, 11, 12)), 'treino-c');
+  assert.equal(getRecommendedTemplateIdForDate(templates, new Date(2026, 11, 12, 12)), 'treino-a');
 });

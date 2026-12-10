@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { getExerciseById } from './data/exercises';
 import { mergeAppStates, mergeWorkoutDrafts } from './lib/backupSchema';
+import { getLocalDateKey, getRecommendedTemplateIdForDate } from './lib/workoutGenerator';
 import {
   clearCloudSyncConfig,
   consumePairingFromHash,
@@ -51,6 +52,36 @@ const NAV_ITEMS: Array<{ key: TabKey; label: string; icon: typeof Dumbbell }> = 
   { key: 'history', label: 'Histórico', icon: History },
 ];
 
+function isSameLocalDay(timestamp: number | undefined, todayKey: string): boolean {
+  return Boolean(timestamp && getLocalDateKey(new Date(timestamp)) === todayKey);
+}
+
+function resolveActiveTemplateForToday(
+  templates: WorkoutTemplate[],
+  candidateActiveId: string,
+  stateUpdatedAt: number | undefined,
+  activeDraft: WorkoutDraft | null,
+  manualSelectionDate: string | null
+): string {
+  const todayKey = getLocalDateKey();
+  const hasCandidate = templates.some((t) => t.id === candidateActiveId);
+
+  if (manualSelectionDate === todayKey && hasCandidate) {
+    return candidateActiveId;
+  }
+  if (
+    activeDraft &&
+    isSameLocalDay(activeDraft.updatedAt, todayKey) &&
+    templates.some((t) => t.id === activeDraft.templateId)
+  ) {
+    return activeDraft.templateId;
+  }
+  if (isSameLocalDay(stateUpdatedAt, todayKey) && hasCandidate) {
+    return candidateActiveId;
+  }
+  return getRecommendedTemplateIdForDate(templates);
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('train');
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -60,10 +91,25 @@ export function App() {
       return 'dark';
     }
   });
-  const [state, setState] = useState<AppState>(() => loadAppState());
   const [draft, setDraft] = useState<WorkoutDraft | null>(() => loadAnyWorkoutDraft());
+  const [state, setState] = useState<AppState>(() => {
+    const loaded = loadAppState();
+    const initialDraft = loadAnyWorkoutDraft();
+    const activeTemplateId = resolveActiveTemplateForToday(
+      loaded.templates,
+      loaded.activeTemplateId,
+      loaded.updatedAt,
+      initialDraft,
+      null
+    );
+    return activeTemplateId === loaded.activeTemplateId
+      ? loaded
+      : { ...loaded, activeTemplateId };
+  });
   const stateRef = useRef(state);
   const draftRef = useRef(draft);
+  const autoDateKeyRef = useRef<string>(getLocalDateKey());
+  const manualSelectionDateRef = useRef<string | null>(null);
   stateRef.current = state;
   draftRef.current = draft;
 
@@ -92,17 +138,35 @@ export function App() {
     let active = true;
     hydrateAppStateFromIdb(stateRef.current).then(({ state: idbState, draft: idbDraft }) => {
       if (!active) return;
-      if (idbState) {
-        const mergedState = mergeAppStates(stateRef.current, idbState);
-        stateRef.current = mergedState;
-        setState(mergedState);
-      }
+      let effectiveDraft = draftRef.current;
       if (idbDraft) {
         const mergedDraft = mergeWorkoutDrafts(draftRef.current, idbDraft);
         if (mergedDraft) {
+          effectiveDraft = mergedDraft;
           draftRef.current = mergedDraft;
           setDraft(mergedDraft);
         }
+      }
+      if (idbState) {
+        const mergedState = mergeAppStates(stateRef.current, idbState);
+        const todayKey = getLocalDateKey();
+        const candidateId =
+          manualSelectionDateRef.current === todayKey
+            ? stateRef.current.activeTemplateId
+            : mergedState.activeTemplateId;
+        const resolvedId = resolveActiveTemplateForToday(
+          mergedState.templates,
+          candidateId,
+          mergedState.updatedAt,
+          effectiveDraft,
+          manualSelectionDateRef.current
+        );
+        const finalState =
+          resolvedId === mergedState.activeTemplateId
+            ? mergedState
+            : { ...mergedState, activeTemplateId: resolvedId };
+        stateRef.current = finalState;
+        setState(finalState);
       }
       if (idbState || idbDraft) {
         setRemoteRevision((r) => r + 1);
@@ -113,15 +177,34 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const syncDaySelection = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const todayKey = getLocalDateKey();
+      if (todayKey === autoDateKeyRef.current) return;
+      autoDateKeyRef.current = todayKey;
+      manualSelectionDateRef.current = null;
+      const hasTodayDraft = isSameLocalDay(draftRef.current?.updatedAt, todayKey);
+      if (hasTodayDraft) return;
+      const targetId = getRecommendedTemplateIdForDate(stateRef.current.templates);
+      if (targetId && targetId !== stateRef.current.activeTemplateId) {
+        const nextState: AppState = { ...stateRef.current, activeTemplateId: targetId };
+        stateRef.current = nextState;
+        setState(nextState);
+        saveAppState(nextState);
+      }
+    };
+
+    document.addEventListener('visibilitychange', syncDaySelection);
+    window.addEventListener('focus', syncDaySelection);
+    return () => {
+      document.removeEventListener('visibilitychange', syncDaySelection);
+      window.removeEventListener('focus', syncDaySelection);
+    };
+  }, []);
+
   const applyCloudPayload = useCallback((payload: CloudSyncPayload, mergeHistory = true) => {
     const cloudTs = payload.updatedAt || Date.now();
-    const nextState: AppState = mergeHistory
-      ? mergeAppStates(stateRef.current, { ...payload.state, updatedAt: cloudTs })
-      : { ...payload.state, updatedAt: cloudTs };
-    stateRef.current = nextState;
-    setState(nextState);
-    saveAppState(nextState);
-
     const incomingDraft = payload.draft ? { ...payload.draft, updatedAt: cloudTs } : null;
     const nextDraft = mergeHistory
       ? mergeWorkoutDrafts(draftRef.current, incomingDraft)
@@ -130,6 +213,31 @@ export function App() {
     setDraft(nextDraft);
     if (nextDraft) saveWorkoutDraft(nextDraft);
     else clearWorkoutDraft();
+
+    const mergedState: AppState = mergeHistory
+      ? mergeAppStates(stateRef.current, { ...payload.state, updatedAt: cloudTs })
+      : { ...payload.state, updatedAt: cloudTs };
+
+    const todayKey = getLocalDateKey();
+    const candidateId =
+      mergeHistory && manualSelectionDateRef.current === todayKey
+        ? stateRef.current.activeTemplateId
+        : mergedState.activeTemplateId;
+    const resolvedId = resolveActiveTemplateForToday(
+      mergedState.templates,
+      candidateId,
+      mergedState.updatedAt,
+      nextDraft,
+      mergeHistory ? manualSelectionDateRef.current : null
+    );
+    const nextState: AppState =
+      resolvedId === mergedState.activeTemplateId
+        ? mergedState
+        : { ...mergedState, activeTemplateId: resolvedId };
+
+    stateRef.current = nextState;
+    setState(nextState);
+    saveAppState(nextState);
 
     setRemoteRevision((r) => r + 1);
   }, []);
@@ -466,6 +574,7 @@ export function App() {
   );
 
   const handleSelectTemplate = (templateId: string) => {
+    manualSelectionDateRef.current = getLocalDateKey();
     updateState({ ...state, activeTemplateId: templateId });
   };
 

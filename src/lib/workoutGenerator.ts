@@ -158,6 +158,51 @@ export function migrateLegacyTemplates(templates: WorkoutTemplate[]): WorkoutTem
   return changed ? next : templates;
 }
 
+export function getLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Seleciona automaticamente o treino recomendado para o dia da semana:
+ * - Seg (1), Sab (6), Dom (0) -> Treino A
+ * - Ter (2), Qua (3) -> Treino B
+ * - Qui (4), Sex (5) -> Treino C
+ * (com adaptação proporcional para planos 2x ou 4x)
+ */
+export function getRecommendedTemplateIdForDate(
+  templates: WorkoutTemplate[],
+  date: Date = new Date()
+): string {
+  if (templates.length === 0) return 'treino-a';
+  if (templates.length === 1) return templates[0].id;
+
+  const pickByIdOrIndex = (id: string, index: number) =>
+    templates.find((t) => t.id === id)?.id ||
+    templates[Math.min(index, templates.length - 1)].id;
+
+  const day = date.getDay();
+
+  if (templates.length === 2) {
+    return day >= 3 && day <= 5
+      ? pickByIdOrIndex('treino-b', 1)
+      : pickByIdOrIndex('treino-a', 0);
+  }
+
+  if (templates.length >= 4) {
+    if (day === 2 || day === 3) return pickByIdOrIndex('treino-b', 1);
+    if (day === 4 || day === 5) return pickByIdOrIndex('treino-c', 2);
+    if (day === 6) return pickByIdOrIndex('treino-d', 3);
+    return pickByIdOrIndex('treino-a', 0);
+  }
+
+  if (day === 2 || day === 3) return pickByIdOrIndex('treino-b', 1);
+  if (day === 4 || day === 5) return pickByIdOrIndex('treino-c', 2);
+  return pickByIdOrIndex('treino-a', 0);
+}
+
 export function getSuggestedNextLoad(
   exerciseId: string,
   history: Array<{ exercises: Array<{ exerciseId: string; easyFinish?: boolean; sets: Array<{ weightKg: number; reps: number; completed: boolean }> }> }>
