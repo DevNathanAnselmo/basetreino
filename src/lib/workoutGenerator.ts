@@ -50,12 +50,12 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
   const treinoA: WorkoutTemplate = {
     id: 'treino-a',
     name: 'Treino A · Segunda (Perna Unilateral + Superiores Base)',
-    subtitle: 'Leg Press Unilateral, Panturrilha Unilateral, Abdutora, Supino, Puxada e Desenvolvimento.',
+    subtitle: 'Leg Press Unilateral, Panturrilha Unilateral, Stiff Unilateral, Supino, Puxada e Desenvolvimento.',
     estimatedMinutes: prefs.sessionMinutes,
     exercises: [
       makeSlot('a', 1, pick('leg-press-unilateral'), 'Cada perna: comece pela mais fraca e iguale as reps na mais forte.', setsOverride),
       makeSlot('a', 2, pick('panturrilha-pe'), 'No próprio Leg Press (cada perna): comece pela mais fraca e iguale.', setsOverride),
-      makeSlot('a', 3, pick('cadeira-abdutora'), 'Fortalece glúteo médio para aliviar a banda iliotibial.', setsOverride),
+      makeSlot('a', 3, pick('stiff-unilateral'), 'Cada perna: comece pela mais fraca e iguale; ativa glúteo médio e posterior.', setsOverride),
       makeSlot('a', 4, pick('supino-maquina'), 'Empurrar horizontal guiado para peito e tríceps.', setsOverride),
       makeSlot('a', 5, pick('puxada-frontal'), 'Fortalece dorsais e melhora postura torácica.', setsOverride),
       ...(!compact ? [makeSlot('a', 6, pick('desenvolvimento-halteres'), 'Ombros fortes com coluna apoiada no banco.')] : []),
@@ -141,19 +141,50 @@ export function generateWorkoutPlan(prefs: GeneratorPreferences): WorkoutTemplat
  */
 export function migrateLegacyTemplates(templates: WorkoutTemplate[]): WorkoutTemplate[] {
   let changed = false;
+  const oldTreinoASubtitle =
+    'Leg Press Unilateral, Panturrilha Unilateral, Abdutora, Supino, Puxada e Desenvolvimento.';
+  const newTreinoASubtitle =
+    'Leg Press Unilateral, Panturrilha Unilateral, Stiff Unilateral, Supino, Puxada e Desenvolvimento.';
+
   const next = templates.map((tpl) => {
-    if (tpl.id !== 'treino-b') return tpl;
-    let slotChanged = false;
-    const exercises = tpl.exercises.map((slot) => {
-      if (slot.slotId === 'b-7-abdominal-maquina') {
-        slotChanged = true;
-        return makeSlot('b', 7, 'prancha-isometrica', 'Core estável sem forçar pescoço ou lombar.');
-      }
-      return slot;
-    });
-    if (!slotChanged) return tpl;
-    changed = true;
-    return { ...tpl, exercises };
+    if (tpl.id === 'treino-a') {
+      let slotChanged = false;
+      const exercises = tpl.exercises.map((slot) => {
+        if (slot.slotId === 'a-3-cadeira-abdutora') {
+          slotChanged = true;
+          return makeSlot(
+            'a',
+            3,
+            'stiff-unilateral',
+            'Cada perna: comece pela mais fraca e iguale; ativa glúteo médio e posterior.'
+          );
+        }
+        return slot;
+      });
+      if (!slotChanged) return tpl;
+      changed = true;
+      return {
+        ...tpl,
+        subtitle: tpl.subtitle === oldTreinoASubtitle ? newTreinoASubtitle : tpl.subtitle,
+        exercises,
+      };
+    }
+
+    if (tpl.id === 'treino-b') {
+      let slotChanged = false;
+      const exercises = tpl.exercises.map((slot) => {
+        if (slot.slotId === 'b-7-abdominal-maquina') {
+          slotChanged = true;
+          return makeSlot('b', 7, 'prancha-isometrica', 'Core estável sem forçar pescoço ou lombar.');
+        }
+        return slot;
+      });
+      if (!slotChanged) return tpl;
+      changed = true;
+      return { ...tpl, exercises };
+    }
+
+    return tpl;
   });
   return changed ? next : templates;
 }
